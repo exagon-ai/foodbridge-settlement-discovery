@@ -1,0 +1,171 @@
+<!doctype html>
+<!--
+  DISCOVERY SCREEN 05 — Settlement Dashboard (Approver)
+  Standalone-openable. List pattern ported from the reference "Product Settlement" screenshots'
+  (discovery/instructions/inputs/session-01/htmls/) — stat cards, search, expandable row →
+  mismatch-products sub-table — now restructured to show ALL audits by default with status
+  filter tabs, per discovery/instructions/inputs/session-01/feedback-01.md §1.2.1 ("sees all
+  the list of audits happened so far... sees the ones waiting approval") and addendum-005
+  (discovery) recommendation 2. Previously this screen showed only IN_SETTLEMENT audits.
+  Outgoing transitions:
+    - row expand (IN_SETTLEMENT / CLOSED rows only) → inline mismatch table
+    - "View & Resolve" → screen-06-settlement-review.html?auditId=<id>&productId=<id>
+    - "View tickets →" → screen-10-tickets-dashboard.html
+  Spec: §5.1 (Settlement Dashboard).
+  Rules: HTML/CSS/vanilla JS only. Data via shared.js's live-preview store (seeded from
+  ../seed-data/seed.json, persisted to localStorage). Disposable — "Reset demo data" restores it.
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Foodbridge Settlement — Settlement Dashboard</title>
+  <link rel="stylesheet" href="shared.css" />
+</head>
+<body>
+  <div class="topbar">
+    <div>
+      <div class="crumbs"><a href="../index.html">← Discovery hub</a></div>
+      <h1>Settlement Dashboard</h1>
+    </div>
+    <span class="role-pill">Approver · Ananya Rao</span>
+  </div>
+
+  <main>
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="label">Total Audits</div>
+        <div class="value" id="statTotal">—</div>
+        <div class="sub">All statuses</div>
+      </div>
+      <div class="stat-card">
+        <div class="label">Pending Approval</div>
+        <div class="value" id="statOpen">—</div>
+        <div class="sub">Awaiting settlement review</div>
+      </div>
+      <div class="stat-card">
+        <div class="label">Total Variance to Settle</div>
+        <div class="value" id="statVariance">—</div>
+        <div class="sub">Units, across pending audits</div>
+      </div>
+    </div>
+
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem;">
+      <div class="tabs" id="statusTabs" style="margin:0; border-bottom:none;">
+        <div class="tab active" data-status="ALL">All</div>
+        <div class="tab" data-status="IN_PROGRESS">In Progress</div>
+        <div class="tab" data-status="IN_SETTLEMENT">Pending Approval</div>
+        <div class="tab" data-status="CLOSED">Closed</div>
+      </div>
+      <a class="btn" href="screen-10-tickets-dashboard.html">View Tickets →</a>
+    </div>
+
+    <input id="search" placeholder="Search audits by ID or warehouse…"
+      style="width:100%; padding:0.6rem 0.8rem; border:1px solid var(--border); border-radius:8px; margin:0.75rem 0;" />
+
+    <table>
+      <thead><tr><th>Audit</th><th>Auditor</th><th>Variance</th><th>Status</th><th>Last updated</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </main>
+
+  <script src="shared.js"></script>
+  <script>
+    let seedData, activeStatus = 'ALL', activeFilter = '';
+
+    loadStore().then((seed) => {
+      seedData = seed;
+      render();
+      document.getElementById('search').addEventListener('input', (e) => {
+        activeFilter = e.target.value;
+        render();
+      });
+      document.querySelectorAll('#statusTabs .tab').forEach((tab) => {
+        tab.addEventListener('click', () => {
+          document.querySelectorAll('#statusTabs .tab').forEach((t) => t.classList.remove('active'));
+          tab.classList.add('active');
+          activeStatus = tab.dataset.status;
+          render();
+        });
+      });
+    });
+
+    function render() {
+      const seed = seedData;
+      const pending = seed.stockAudits.filter((a) => a.status === 'IN_SETTLEMENT');
+      document.getElementById('statTotal').textContent = seed.stockAudits.length;
+      document.getElementById('statOpen').textContent = pending.length;
+      document.getElementById('statVariance').textContent = pending.reduce((sum, a) =>
+        sum + a.products.reduce((s, p) => s + Math.abs(p.variance || 0), 0), 0);
+
+      const rows = seed.stockAudits
+        .filter((a) => activeStatus === 'ALL' || a.status === activeStatus)
+        .filter((a) => !activeFilter ||
+          a.id.toLowerCase().includes(activeFilter.toLowerCase()) ||
+          warehouseName(seed.warehouses, a.warehouseId).toLowerCase().includes(activeFilter.toLowerCase()))
+        .sort((a, b) => new Date(b.startedAt) - new Date(a.startedAt));
+
+      document.getElementById('rows').innerHTML = rows.map((a) => renderRow(seed, a)).join('')
+        || '<tr><td colspan="6" class="note">No audits match this filter.</td></tr>';
+      makeRowsKeyboardAccessible('tr.clickable');
+    }
+
+    function renderRow(seed, a) {
+      const counted = a.products.filter((p) => p.counted).length;
+      const mismatches = a.products.filter((p) => p.variance);
+      const lastUpdated = a.closedAt || a.submittedAt || a.startedAt;
+
+      if (a.status === 'IN_SETTLEMENT' || a.status === 'CLOSED') {
+        const expandable = mismatches.length > 0;
+        return `
+        <tr class="${expandable ? 'clickable' : ''}" ${expandable ? `onclick="toggleRow('${a.id}')"` : ''}>
+          <td>${a.status === 'IN_SETTLEMENT' ? '<span class="dot red"></span>' : ''}<strong>${a.id}</strong>
+            <div class="note">${warehouseName(seed.warehouses, a.warehouseId)} · ${fmtDateOnly(a.startedAt)}</div></td>
+          <td>${userName(seed.users, a.auditorUserId)}</td>
+          <td>${mismatches.length ? `<span class="badge status-${a.status.toLowerCase()}">${mismatches.length} mismatch${mismatches.length === 1 ? '' : 'es'}</span>` : '<span class="note">Clean</span>'}</td>
+          <td>${statusBadge(a.status)}</td>
+          <td>${daysAgo(lastUpdated)}</td>
+          <td>${expandable ? '▾' : (a.status === 'CLOSED' ? `<a href="screen-09-snapshot-history.html">Snapshot →</a>` : '')}</td>
+        </tr>
+        ${expandable ? `
+        <tr id="detail-${a.id}" style="display:none;">
+          <td colspan="6" style="background:var(--bg); padding:0;">
+            <table style="margin:0.5rem;">
+              <thead><tr><th>Product</th><th>Expected</th><th>Actual</th><th>Difference</th><th>Action</th></tr></thead>
+              <tbody>
+                ${mismatches.map((p) => `
+                  <tr>
+                    <td>${productName(seed.products, p.productId)}</td>
+                    <td>${p.expectedCount}</td>
+                    <td>${p.actualCount}</td>
+                    <td>${auditVarianceLabel(p.variance)}</td>
+                    <td>${a.status === 'IN_SETTLEMENT'
+                      ? `<a class="btn" href="screen-06-settlement-review.html?auditId=${a.id}&productId=${p.productId}">View &amp; Resolve</a>`
+                      : `<a class="btn" href="screen-06-settlement-review.html?auditId=${a.id}&productId=${p.productId}">View (closed)</a>`}</td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </td>
+        </tr>` : ''}`;
+      }
+
+      // IN_PROGRESS — informational only, nothing to settle yet
+      return `
+        <tr>
+          <td><strong>${a.id}</strong>
+            <div class="note">${warehouseName(seed.warehouses, a.warehouseId)} · ${fmtDateOnly(a.startedAt)}</div></td>
+          <td>${userName(seed.users, a.auditorUserId)}</td>
+          <td class="note">${counted}/${a.products.length} counted</td>
+          <td>${statusBadge(a.status)}</td>
+          <td>${daysAgo(lastUpdated)}</td>
+          <td class="note">With auditor</td>
+        </tr>`;
+    }
+
+    function toggleRow(id) {
+      const row = document.getElementById('detail-' + id);
+      row.style.display = row.style.display === 'none' ? '' : 'none';
+    }
+  </script>
+</body>
+</html>

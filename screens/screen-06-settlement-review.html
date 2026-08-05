@@ -1,0 +1,376 @@
+<!doctype html>
+<!--
+  DISCOVERY SCREEN 06 — Settlement Review Detail (Approver)
+  Standalone-openable (defaults to ?auditId=SA-2990&productId=P-001).
+  Now uses the shared .drawer/.scrim pattern introduced in screen-03 (addendum-006) — right-side
+  slide-in panel, for visual/structural consistency between the two "detail panel" screens
+  (human direction, 2026-08-05). The page arrives with the drawer already opening (slides in on
+  load); closing it (✕ or scrim click) navigates back to the Settlement Dashboard, since — unlike
+  screen-03 — there's no underlying list on this same page to reveal.
+  Near-direct port of the reference "Product Settlement" detail-drawer screenshots
+  (Details / Evidence / Activity Log / Comments tabs, after-settlement consequence list,
+  Resolve / Keep Pending). The old "Suggested resolution" radio (root-cause hypothesis, e.g.
+  "crate collapse at stop #4") is renamed "Likely cause" to avoid clashing with the real
+  Resolution mechanism below it, built per discovery addendum-005/008 + human direction
+  2026-08-05: resolution options are classification-driven, not a single generic "Resolve":
+    MISSING / WASTE → Action item, Write-off, Recovery, Split
+    EXPIRED         → Write-off, Recovery (from seller), Split
+    EXTRA           → Absorb into stock (default), Discard, Return to source
+  Split carries both a recovered quantity AND a written-off quantity (combined model, discovery
+  Decision A) that must sum to the variance. Choosing "Action item" hands off to screen-07 as
+  part of resolving (feedback-01.md), not as an optional afterthought.
+  Outgoing transitions:
+    - ✕ / scrim click → screen-05-settlement-dashboard.html
+    - Resolution = Action item → "Create Action Item →" → screen-07-action-ticket.html
+    - Resolution = anything else → "Confirm Resolution" → in-place confirmation → links to
+        screen-07-action-ticket.html?auditId=<id>&productId=<id>  (optional, still offered)
+        screen-08-closure-snapshot.html?auditId=<id>              (once all items resolved)
+    - "Keep Pending" → no-op, stays here
+  Spec: §5.2 (Settlement Review), §20 (traceability — Activity Log tab).
+  Rules: HTML/CSS/vanilla JS only. Data via shared.js's live-preview store (seeded from
+  ../seed-data/seed.json, persisted to localStorage). Disposable — "Reset demo data" restores it.
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Foodbridge Settlement — Settlement Review</title>
+  <link rel="stylesheet" href="shared.css" />
+</head>
+<body>
+  <div class="topbar">
+    <div>
+      <div class="crumbs"><a href="screen-05-settlement-dashboard.html">← Settlement Dashboard</a></div>
+      <h1 id="heading">Settlement Review</h1>
+    </div>
+    <span class="role-pill">Approver · Ananya Rao</span>
+  </div>
+
+  <div class="scrim" id="scrim"></div>
+  <div class="drawer" id="drawer">
+    <div class="drawer-header">
+      <div>
+        <strong id="title" style="font-size:1.05rem;"></strong>
+        <span class="badge status-open" id="varianceBadge" style="margin-left:0.5rem;"></span>
+        <div class="note" id="subtitle"></div>
+      </div>
+      <button class="drawer-close" id="drawerClose" aria-label="Close">✕</button>
+    </div>
+    <div class="drawer-body">
+      <div class="tabs" id="tabs">
+        <button type="button" class="tab active" data-panel="panel-details">Details</button>
+        <button type="button" class="tab" data-panel="panel-evidence">Evidence</button>
+        <button type="button" class="tab" data-panel="panel-activity">Activity Log</button>
+        <button type="button" class="tab" data-panel="panel-comments">Comments</button>
+      </div>
+
+      <div class="tab-panel active" id="panel-details">
+        <div class="detail-grid" id="detailsGrid"></div>
+
+        <div class="field" style="margin-top:1.25rem; padding-top:1rem; border-top:1px solid var(--border);">
+          <label>Resolution</label>
+          <div id="resolutionOptions"></div>
+          <div id="splitFields" style="display:none; margin-top:0.6rem;">
+            <div class="field-row">
+              <div class="field"><label>Recovered quantity</label><input type="number" min="0" id="f-recoveredQty" value="0" /></div>
+              <div class="field"><label>Written-off quantity</label><input type="number" min="0" id="f-writtenOffQty" value="0" /></div>
+            </div>
+            <div class="note" id="splitCheck"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tab-panel" id="panel-evidence">
+        <div id="evidenceBody"></div>
+      </div>
+
+      <div class="tab-panel" id="panel-activity">
+        <div id="activityBody"></div>
+      </div>
+
+      <div class="tab-panel" id="panel-comments">
+        <div id="commentsBody"></div>
+        <textarea id="newComment" placeholder="Leave a comment…" style="width:100%; margin-top:0.75rem; min-height:3rem; padding:0.5rem; border:1px solid var(--border); border-radius:6px;"></textarea>
+        <div class="actions-row"><button class="btn" id="postComment">Post comment</button></div>
+      </div>
+
+      <div id="confirmation"></div>
+
+      <div class="actions-row">
+        <button class="btn" id="keepPendingBtn">Keep Pending</button>
+        <button class="btn primary" id="resolveBtn">Resolve</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="shared.js"></script>
+  <script>
+    const auditId = qp('auditId', 'SA-2990');
+    const productId = qp('productId', 'P-001');
+    const backToList = () => location.href = 'screen-05-settlement-dashboard.html';
+
+    // Classification-driven resolution options (human direction, 2026-08-05):
+    //   MISSING / WASTE → action item, write-off, recovery, split
+    //   EXPIRED only    → write-off, recovery (from seller), split
+    //   EXTRA           → absorb into stock (default), discard, return to source
+    function resolutionOptionsFor(p) {
+      const c = (p.batches[0] && p.batches[0].counts) || {};
+      // Variance = Expected − Actual (discovery Addendum 013): overage is now negative.
+      if (p.variance < 0 || (c.extra || 0) > 0) {
+        return {
+          overage: true,
+          options: [
+            { id: 'absorb', label: 'Absorb into stock', default: true },
+            { id: 'discard', label: 'Discard' },
+            { id: 'return-to-source', label: 'Return to source' },
+          ],
+        };
+      }
+      const expiredOnly = (c.verifiedExpired || 0) > 0 && !(c.verifiedWaste || 0) && !(c.missing || 0);
+      const recoveryLabel = expiredOnly ? 'Recover cost from seller' : 'Recover cost from responsible party';
+      const options = [];
+      if ((c.missing || 0) > 0) options.push({ id: 'action-item', label: 'Create action item to find missing stock' });
+      options.push({ id: 'write-off', label: 'Write off as inventory loss' });
+      options.push({ id: 'recovery', label: recoveryLabel });
+      options.push({ id: 'split', label: 'Split — partial recovery, partial write-off' });
+      return { overage: false, options };
+    }
+
+    loadStore().then((seed) => {
+      const audit = byId(seed.stockAudits, auditId);
+      const p = audit.products.find((x) => x.productId === productId);
+      const product = byId(seed.products, productId);
+      const batch = p.batches[0];
+      const auditor = byId(seed.users, audit.auditorUserId);
+
+      const isOverage = p.variance < 0;
+      document.getElementById('heading').textContent = `Settlement Review — ${audit.id}`;
+      document.getElementById('title').textContent = `${isOverage ? 'Product Overage' : 'Product Shortage'} — ${product.name}`;
+      document.getElementById('varianceBadge').textContent = `${p.variance > 0 ? '+' : ''}${p.variance} ${p.baseUom.toLowerCase()}`;
+      document.getElementById('subtitle').textContent = `${audit.id} · ${auditor.name} · ${fmtDateOnly(audit.submittedAt)}`;
+
+      document.getElementById('detailsGrid').innerHTML = `
+        <div class="icon" style="background:var(--green-bg);"></div>
+        <div><div class="k">Expected</div><div class="v"><span class="hero-number">${p.expectedCount} ${p.baseUom.toLowerCase()}</span> <span class="note">as per audit scope</span></div></div>
+        <div class="icon" style="background:var(--blue-bg);"></div>
+        <div><div class="k">Actual</div><div class="v"><span class="hero-number">${p.actualCount} ${p.baseUom.toLowerCase()}</span> <span class="note">as per physical count</span></div></div>
+        <div class="icon" style="background:var(--amber-bg);"></div>
+        <div><div class="k">Difference</div><div class="v hero-number">${auditVarianceLabel(p.variance)}</div></div>
+        <div class="icon" style="background:#f1e9fb;"></div>
+        <div><div class="k">Why this needs settlement</div><div class="v">${p.reasonNarrative || '—'}</div></div>
+        <div class="icon" style="background:var(--green-bg);"></div>
+        <div><div class="k">Likely cause</div><div class="v">
+          ${(p.suggestedResolutions || []).map((r, i) => `
+            <label class="choice-row">
+              <input type="radio" name="cause" value="${r.id}" ${r.default ? 'checked' : ''}/> ${r.label}
+            </label>`).join('') || '—'}
+        </div></div>
+        <div class="icon" style="background:#eee;"></div>
+        <div><div class="k">Evidence</div><div class="v">${(p.evidence?.photos?.length || 0) + (p.evidence?.documents?.length || 0)} file(s) — see Evidence tab</div></div>
+        <div class="icon" style="background:var(--blue-bg);"></div>
+        <div><div class="k">After settlement</div><div class="v"><ul class="checklist">${(p.afterSettlement || []).map((a) => `<li>${a}</li>`).join('')}</ul></div></div>
+      `;
+
+      const resolution = resolutionOptionsFor(p);
+      const varianceAbs = Math.abs(p.variance);
+      // If this product was already resolved on a previous visit (revisiting before the
+      // settlement closes), re-select that choice instead of the classification's default.
+      document.getElementById('resolutionOptions').innerHTML = resolution.options.map((r) => {
+        const checked = p.resolution ? p.resolution.type === r.id : !!r.default;
+        return `
+        <label class="choice-row">
+          <input type="radio" name="resolutionType" value="${r.id}" ${checked ? 'checked' : ''}/> ${r.label}
+        </label>`;
+      }).join('');
+      if (p.resolved) {
+        const chosenLabel = resolution.options.find((r) => r.id === (p.resolution && p.resolution.type));
+        document.getElementById('confirmation').innerHTML = `
+          <div class="hint">Previously resolved as "${chosenLabel ? chosenLabel.label : p.resolution.type}"
+            on ${fmtDate(p.resolvedAt)}. You can change this until the settlement is closed.</div>`;
+      }
+
+      const splitFields = document.getElementById('splitFields');
+      const recoveredInput = document.getElementById('f-recoveredQty');
+      const writtenOffInput = document.getElementById('f-writtenOffQty');
+      if (p.resolution) {
+        recoveredInput.value = p.resolution.recoveredQty || 0;
+        writtenOffInput.value = p.resolution.writtenOffQty || 0;
+      }
+
+      function checkSplit() {
+        const recovered = Number(recoveredInput.value) || 0;
+        const writtenOff = Number(writtenOffInput.value) || 0;
+        const ok = recovered + writtenOff === varianceAbs;
+        document.getElementById('splitCheck').innerHTML = ok
+          ? `<span style="color:var(--green)">✓ ${recovered} + ${writtenOff} = ${varianceAbs}</span>`
+          : `<span style="color:var(--red)">✗ ${recovered} + ${writtenOff} = ${recovered + writtenOff}, need ${varianceAbs}</span>`;
+        return ok;
+      }
+      recoveredInput.addEventListener('input', checkSplit);
+      writtenOffInput.addEventListener('input', checkSplit);
+
+      function selectedResolution() {
+        const el = document.querySelector('input[name="resolutionType"]:checked');
+        return el ? el.value : resolution.options[0].id;
+      }
+      function toggleSplitFields() {
+        const isSplit = selectedResolution() === 'split';
+        splitFields.style.display = isSplit ? 'block' : 'none';
+        if (isSplit) checkSplit();
+      }
+      document.querySelectorAll('input[name="resolutionType"]').forEach((r) => r.addEventListener('change', toggleSplitFields));
+      toggleSplitFields();
+
+      const ev = p.evidence || { photos: [], documents: [] };
+      document.getElementById('evidenceBody').innerHTML = `
+        <div class="k" style="font-size:0.75rem; text-transform:uppercase; color:var(--gray);">Photos (${ev.photos.length})</div>
+        <div style="display:flex; gap:0.75rem; margin:0.5rem 0 1rem;">
+          ${ev.photos.map((ph) => `<div class="card" style="width:140px; height:100px; display:flex; align-items:flex-end; background:var(--bg);"><span class="note">${ph.caption}</span></div>`).join('') || '<span class="note">None</span>'}
+        </div>
+        <div class="k" style="font-size:0.75rem; text-transform:uppercase; color:var(--gray);">Documents (${ev.documents.length})</div>
+        ${ev.documents.map((d) => `<div class="card">📄 ${d.name} <span class="note">· ${d.size}</span></div>`).join('') || '<div class="note">No documents.</div>'}
+        <div class="hint">Evidence is collected during audit execution. If something is missing, add a comment in the Comments tab.</div>
+      `;
+
+      const relatedLedger = seed.ledgerEntries.filter((le) => le.productId === productId && le.warehouseId === audit.warehouseId);
+      document.getElementById('activityBody').innerHTML = `
+        <p class="note">End-to-end journey of this product at this warehouse (§20 traceability).</p>
+        ${relatedLedger.map((le) => `
+          <div class="timeline-item">
+            <div class="when">${fmtDate(le.date)}</div>
+            <div class="what">
+              <strong>${le.eventType || le.operationType} — ${le.shipmentStage.replaceAll('_', ' ')}</strong>
+              <span class="meta">Qty ${le.quantity > 0 ? '+' : ''}${le.quantity} · ref ${le.referenceObject.map((r) => r.objectId).join(', ')}</span>
+            </div>
+          </div>`).join('') || '<p class="note">No ledger entries recorded for this product/warehouse yet.</p>'}
+        <div class="timeline-item">
+          <div class="when">${fmtDate(audit.submittedAt)}</div>
+          <div class="what"><strong>Stock Audit Submitted</strong><span class="meta">${audit.id} · by ${auditor.name}</span></div>
+        </div>
+      `;
+
+      const settlement = byId(seed.settlements, audit.settlementId);
+      const comments = (settlement && settlement.comments) || [];
+      const renderComments = () => {
+        document.getElementById('commentsBody').innerHTML = comments.length
+          ? comments.map((c) => `<div class="comment"><div class="who">${c.who} <span class="when">${fmtDate(c.when)}</span></div>${c.text}</div>`).join('')
+          : '<p class="note">No comments yet — leave a note for whoever picks this up next.</p>';
+      };
+      renderComments();
+      document.getElementById('postComment').onclick = () => {
+        const val = document.getElementById('newComment').value.trim();
+        if (!val) return;
+        comments.push({ who: 'Ananya Rao', when: nowIso(), text: val });
+        if (settlement) settlement.comments = comments;
+        saveStore(seed);
+        document.getElementById('newComment').value = '';
+        renderComments();
+      };
+
+      initTabs(document.getElementById('tabs').parentElement);
+
+      document.getElementById('drawerClose').addEventListener('click', backToList);
+      document.getElementById('scrim').addEventListener('click', backToList);
+      // Slide in on arrival (this page has no underlying list to reveal on close, unlike
+      // screen-03, so closing always navigates back rather than collapsing in place).
+      requestAnimationFrame(() => {
+        document.getElementById('scrim').classList.add('open');
+        document.getElementById('drawer').classList.add('open');
+      });
+
+      const isClosed = settlement && settlement.status === 'CLOSED';
+      if (isClosed) {
+        document.getElementById('confirmation').innerHTML = `
+          <div class="hint">This settlement was closed on ${fmtDate(settlement.closedAt)} by
+            ${userName(seed.users, settlement.approvedByUserId)}. Read-only — nothing left to resolve.</div>`;
+        document.getElementById('keepPendingBtn').style.display = 'none';
+        document.getElementById('resolveBtn').style.display = 'none';
+        document.querySelectorAll('input[name="resolutionType"], #f-recoveredQty, #f-writtenOffQty').forEach((el) => el.disabled = true);
+        document.getElementById('newComment').disabled = true;
+        document.getElementById('postComment').disabled = true;
+        return;
+      }
+
+      const resolveBtn = document.getElementById('resolveBtn');
+      function updateResolveBtnLabel() {
+        resolveBtn.textContent = selectedResolution() === 'action-item' ? 'Create Action Item →' : 'Confirm Resolution';
+      }
+      document.querySelectorAll('input[name="resolutionType"]').forEach((r) => r.addEventListener('change', updateResolveBtnLabel));
+      updateResolveBtnLabel();
+
+      document.getElementById('keepPendingBtn').onclick = () => {
+        document.getElementById('confirmation').innerHTML =
+          '<div class="hint">Kept pending — no status change.</div>';
+      };
+
+      // Bumps the settlement from PENDING_REVIEW to APPROVED once every mismatch product
+      // on the audit has been resolved — actual closure (screen-08) still requires a
+      // separate explicit confirmation.
+      function maybeAdvanceSettlement() {
+        if (!settlement || settlement.status !== 'PENDING_REVIEW') return;
+        const mismatches = audit.products.filter((x) => x.variance);
+        if (mismatches.length && mismatches.every((x) => x.resolved)) {
+          settlement.status = 'APPROVED';
+        }
+      }
+
+      resolveBtn.onclick = () => {
+        const choice = selectedResolution();
+
+        if (choice === 'action-item') {
+          p.resolution = { type: choice };
+          p.resolved = true;
+          p.resolvedAt = nowIso();
+          p.resolvedByUserId = 'U-APP-1';
+          maybeAdvanceSettlement();
+          saveStore(seed);
+          location.href = `screen-07-action-ticket.html?auditId=${audit.id}&productId=${productId}`;
+          return;
+        }
+        if (choice === 'split' && !checkSplit()) {
+          document.getElementById('confirmation').innerHTML =
+            '<div class="hint" style="background:var(--red-bg); color:var(--red);">Recovered + written-off quantities must add up to the variance before confirming.</div>';
+          return;
+        }
+
+        const label = resolution.options.find((r) => r.id === choice).label;
+        let message;
+        const resolutionRecord = { type: choice };
+        if (choice === 'write-off') {
+          message = `Written off ${varianceAbs} units as inventory loss. Warehouse stock reduced by ${varianceAbs} units.`;
+        } else if (choice === 'recovery') {
+          message = `${label} for ${varianceAbs} units. Warehouse stock reduced by ${varianceAbs} units; cost recovery recorded separately.`;
+        } else if (choice === 'split') {
+          const recovered = Number(recoveredInput.value) || 0;
+          const writtenOff = Number(writtenOffInput.value) || 0;
+          resolutionRecord.recoveredQty = recovered;
+          resolutionRecord.writtenOffQty = writtenOff;
+          message = `Split resolution: ${recovered} unit(s) recovery, ${writtenOff} unit(s) written off. Warehouse stock reduced by ${varianceAbs} units.`;
+        } else if (choice === 'absorb') {
+          message = `Absorbed ${varianceAbs} extra units into stock. Warehouse stock increased by ${varianceAbs} units.`;
+        } else if (choice === 'discard') {
+          message = `Discarded ${varianceAbs} extra units. No stock adjustment — these units never entered inventory.`;
+        } else if (choice === 'return-to-source') {
+          message = `${varianceAbs} units flagged for return to source. Warehouse stock unchanged pending return confirmation.`;
+        }
+
+        p.resolution = resolutionRecord;
+        p.resolved = true;
+        p.resolvedAt = nowIso();
+        p.resolvedByUserId = 'U-APP-1';
+        maybeAdvanceSettlement();
+        saveStore(seed);
+
+        resolveBtn.disabled = true;
+        document.getElementById('confirmation').innerHTML = `
+          <div class="hint" style="background:var(--green-bg); color:var(--green);">
+            ${message}
+            <a href="screen-07-action-ticket.html?auditId=${audit.id}&productId=${productId}">Create a follow-up action ticket →</a>
+            &nbsp;·&nbsp;
+            <a href="screen-08-closure-snapshot.html?auditId=${audit.id}">Proceed to closure →</a>
+          </div>`;
+      };
+    });
+  </script>
+</body>
+</html>

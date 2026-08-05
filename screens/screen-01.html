@@ -1,0 +1,99 @@
+<!doctype html>
+<!--
+  DISCOVERY SCREEN 01 — Stock Audit List (Auditor)
+  Standalone-openable. Reachable from ../index.html.
+  Outgoing transitions:
+    - "New Audit"                → screen-02-new-audit.html
+    - "Continue Count" (row)     → screen-03-physical-count.html?auditId=<id>
+    - "Review" (row, fully counted, not submitted) → screen-04-audit-review.html?auditId=<id>
+    - "View in Settlement" (row, IN_SETTLEMENT) → screen-05-settlement-dashboard.html
+    - "View history" (row, CLOSED) → screen-09-snapshot-history.html
+  Spec: discovery/instructions/inputs/session-01/settlements-requirements.md §3.1, §6
+  Rules: HTML/CSS/vanilla JS only. Data from ../seed-data/seed.json. Disposable.
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Foodbridge Settlement — Stock Audits</title>
+  <link rel="stylesheet" href="shared.css" />
+</head>
+<body>
+  <div class="topbar">
+    <div>
+      <div class="crumbs"><a href="../index.html">← Discovery hub</a></div>
+      <h1>Stock Audits</h1>
+    </div>
+    <span class="role-pill">Auditor · Priya Singh</span>
+  </div>
+
+  <main>
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="label">My Open Audits</div>
+        <div class="value" id="statOpen">—</div>
+        <div class="sub">In progress, this auditor</div>
+      </div>
+      <div class="stat-card">
+        <div class="label">Products Pending Count</div>
+        <div class="value" id="statPending">—</div>
+        <div class="sub">Across open audits</div>
+      </div>
+    </div>
+
+    <div style="display:flex; justify-content:flex-end; margin-bottom:0.75rem;">
+      <a class="btn primary" href="screen-02-new-audit.html">+ New Audit</a>
+    </div>
+
+    <table>
+      <thead>
+        <tr><th>Audit</th><th>Warehouse</th><th>Auditor</th><th>Started</th><th>Products</th><th>Status</th><th></th></tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+
+    <p class="hint">This list intentionally shows audits in every status for traceability — a real
+      auditor's queue would likely filter to their own <code>IN_PROGRESS</code> items by default
+      (SSOT-5 workflow/role question, not yet decided).</p>
+  </main>
+
+  <script src="shared.js"></script>
+  <script>
+    loadStore().then((seed) => {
+      const mine = seed.stockAudits.filter((a) => a.status === 'IN_PROGRESS');
+      document.getElementById('statOpen').textContent = mine.length;
+      document.getElementById('statPending').textContent =
+        mine.reduce((sum, a) => sum + a.products.filter((p) => !p.counted).length, 0);
+
+      const rows = document.getElementById('rows');
+      rows.innerHTML = seed.stockAudits.map((a) => {
+        const counted = a.products.filter((p) => p.counted).length;
+        const total = a.products.length;
+        let action, href;
+        // total===0 (nothing searched-and-added yet, per feedback-02/03) must still route to
+        // counting, not "Review" — counted < total alone is false when both are 0.
+        if (a.status === 'IN_PROGRESS' && (total === 0 || counted < total)) {
+          action = total === 0 ? 'Start Counting' : 'Continue Count';
+          href = `screen-03-physical-count.html?auditId=${a.id}`;
+        } else if (a.status === 'IN_PROGRESS') {
+          action = 'Review'; href = `screen-04-audit-review.html?auditId=${a.id}`;
+        } else if (a.status === 'IN_SETTLEMENT') {
+          action = 'View in Settlement'; href = `screen-05-settlement-dashboard.html`;
+        } else {
+          action = 'View history'; href = `screen-09-snapshot-history.html`;
+        }
+        return `<tr class="clickable" onclick="location.href='${href}'">
+          <td><strong>${a.id}</strong></td>
+          <td>${warehouseName(seed.warehouses, a.warehouseId)}</td>
+          <td>${userName(seed.users, a.auditorUserId)}</td>
+          <td>${fmtDateOnly(a.startedAt)}</td>
+          <td>${total > 0 ? `${counted}/${total} counted` : 'No products added yet'}</td>
+          <td>${statusBadge(a.status)}</td>
+          <td><a href="${href}">${action} →</a></td>
+        </tr>`;
+      }).join('');
+      makeRowsKeyboardAccessible('tr.clickable');
+    });
+  </script>
+</body>
+</html>

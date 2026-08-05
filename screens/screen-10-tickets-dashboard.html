@@ -1,0 +1,121 @@
+<!doctype html>
+<!--
+  DISCOVERY SCREEN 10 — Tickets Dashboard
+  New screen, added per discovery/instructions/inputs/session-01/feedback-01.md §1.2.4
+  ("These tickets then show up in the Tickets dashboard") and §2.1.3 ("Ticket form and
+  dashboard for ticket management") — addendum-005 (discovery) recommendation 4. Previously
+  action tickets could only be created (screen-07), never browsed/listed.
+  Standalone-openable.
+  Outgoing transitions:
+    - row click → screen-06-settlement-review.html?auditId=<id>&productId=<id>
+      (the settlement the ticket was raised from — no separate ticket-detail screen yet)
+    - "+ New Ticket" → screen-07-action-ticket.html
+  Spec: §5.3 (Action Tickets).
+  Rules: HTML/CSS/vanilla JS only. Data via shared.js's live-preview store (seeded from
+  ../seed-data/seed.json, persisted to localStorage). Disposable — "Reset demo data" restores it.
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Foodbridge Settlement — Tickets Dashboard</title>
+  <link rel="stylesheet" href="shared.css" />
+</head>
+<body>
+  <div class="topbar">
+    <div>
+      <div class="crumbs"><a href="screen-05-settlement-dashboard.html">← Settlement Dashboard</a></div>
+      <h1>Tickets Dashboard</h1>
+    </div>
+    <span class="role-pill">Approver · Ananya Rao</span>
+  </div>
+
+  <main>
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="label">Total Tickets</div>
+        <div class="value" id="statTotal">—</div>
+      </div>
+      <div class="stat-card">
+        <div class="label">Open</div>
+        <div class="value" id="statOpen">—</div>
+        <div class="sub">OPEN + IN_PROGRESS</div>
+      </div>
+      <div class="stat-card">
+        <div class="label">Resolved / Closed</div>
+        <div class="value" id="statDone">—</div>
+      </div>
+    </div>
+
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem;">
+      <div class="tabs" id="statusTabs" style="margin:0; border-bottom:none;">
+        <div class="tab active" data-status="ALL">All</div>
+        <div class="tab" data-status="OPEN">Open</div>
+        <div class="tab" data-status="IN_PROGRESS">In Progress</div>
+        <div class="tab" data-status="RESOLVED">Resolved</div>
+        <div class="tab" data-status="CLOSED">Closed</div>
+      </div>
+      <a class="btn primary" href="screen-07-action-ticket.html">+ New Ticket</a>
+    </div>
+
+    <input id="search" placeholder="Search tickets by title, audit, or warehouse…"
+      style="width:100%; padding:0.6rem 0.8rem; border:1px solid var(--border); border-radius:8px; margin-bottom:1rem;" />
+
+    <table>
+      <thead>
+        <tr><th>Ticket</th><th>Product / Batch</th><th>Warehouse</th><th>Assignee</th><th>Status</th><th>Age</th></tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </main>
+
+  <script src="shared.js"></script>
+  <script>
+    let seedData, activeStatus = 'ALL', activeFilter = '';
+
+    loadStore().then((seed) => {
+      seedData = seed;
+      render();
+      document.getElementById('search').addEventListener('input', (e) => {
+        activeFilter = e.target.value;
+        render();
+      });
+      document.querySelectorAll('#statusTabs .tab').forEach((tab) => {
+        tab.addEventListener('click', () => {
+          document.querySelectorAll('#statusTabs .tab').forEach((t) => t.classList.remove('active'));
+          tab.classList.add('active');
+          activeStatus = tab.dataset.status;
+          render();
+        });
+      });
+    });
+
+    function render() {
+      const seed = seedData;
+      const tickets = seed.actionTickets;
+      document.getElementById('statTotal').textContent = tickets.length;
+      document.getElementById('statOpen').textContent = tickets.filter((t) => t.status === 'OPEN' || t.status === 'IN_PROGRESS').length;
+      document.getElementById('statDone').textContent = tickets.filter((t) => t.status === 'RESOLVED' || t.status === 'CLOSED').length;
+
+      const rows = tickets
+        .filter((t) => activeStatus === 'ALL' || t.status === activeStatus)
+        .filter((t) => !activeFilter ||
+          t.title.toLowerCase().includes(activeFilter.toLowerCase()) ||
+          t.stockAuditId.toLowerCase().includes(activeFilter.toLowerCase()) ||
+          warehouseName(seed.warehouses, t.warehouseId).toLowerCase().includes(activeFilter.toLowerCase()))
+        .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+      document.getElementById('rows').innerHTML = rows.map((t) => `
+        <tr class="clickable" onclick="location.href='screen-06-settlement-review.html?auditId=${t.stockAuditId}&productId=${t.productId}'">
+          <td><strong>${t.id}</strong> — ${t.title}
+            <div class="note">${t.stockAuditId} · ${t.settlementId}</div></td>
+          <td>${productName(seed.products, t.productId)}${t.batchNumber ? ` · ${t.batchNumber}` : ''}</td>
+          <td>${warehouseName(seed.warehouses, t.warehouseId)}</td>
+          <td>${t.assignedToUserId ? userName(seed.users, t.assignedToUserId) : '<span class="note">Unassigned</span>'}</td>
+          <td>${statusBadge(t.status)}</td>
+          <td class="note">${daysAgo(t.createdAt)}</td>
+        </tr>`).join('') || '<tr><td colspan="6" class="note">No tickets match this filter.</td></tr>';
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,123 @@
+<!doctype html>
+<!--
+  DISCOVERY SCREEN 08 — Audit Closure & Snapshot Confirmation
+  Standalone-openable (defaults to ?auditId=SA-2990).
+  Outgoing transitions:
+    - "Confirm Closure & Create Snapshot" → in-place confirmation → links to
+        screen-09-snapshot-history.html
+        screen-05-settlement-dashboard.html
+  Spec: §5.4 (closure), §13.1–13.2 (snapshot creation + calculation from movements
+  since the previous snapshot).
+  Rules: HTML/CSS/vanilla JS only. Data via shared.js's live-preview store (seeded from
+  ../seed-data/seed.json, persisted to localStorage). Disposable — "Reset demo data" restores it.
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Foodbridge Settlement — Closure &amp; Snapshot</title>
+  <link rel="stylesheet" href="shared.css" />
+</head>
+<body>
+  <div class="topbar">
+    <div>
+      <div class="crumbs"><a href="screen-05-settlement-dashboard.html">← Settlement Dashboard</a></div>
+      <h1 id="heading">Audit Closure &amp; Snapshot</h1>
+    </div>
+    <span class="role-pill">Approver · Ananya Rao</span>
+  </div>
+
+  <main>
+    <div class="card">
+      <div class="detail-grid" id="summary"></div>
+    </div>
+
+    <div class="card">
+      <strong>Movements since the last approved snapshot</strong>
+      <table style="margin-top:0.5rem;">
+        <thead><tr><th>Date</th><th>Event</th><th>Stage</th><th>Qty</th></tr></thead>
+        <tbody id="movements"></tbody>
+      </table>
+      <div class="actions-row" style="justify-content:flex-start;">
+        <strong id="netLine"></strong>
+      </div>
+    </div>
+
+    <div id="confirmation"></div>
+
+    <div class="actions-row">
+      <a class="btn" href="screen-05-settlement-dashboard.html">Back</a>
+      <button class="btn primary" id="confirmBtn">Confirm Closure &amp; Create Snapshot</button>
+    </div>
+  </main>
+
+  <script src="shared.js"></script>
+  <script>
+    const auditId = qp('auditId', 'SA-2990');
+    loadStore().then((seed) => {
+      const audit = byId(seed.stockAudits, auditId);
+      const settlement = byId(seed.settlements, audit.settlementId);
+      const prevSnapshot = seed.snapshots.filter((s) => s.warehouseId === audit.warehouseId)
+        .sort((a, b) => new Date(b.datetime) - new Date(a.datetime))[0];
+
+      document.getElementById('heading').textContent = `Audit Closure — ${audit.id}`;
+      document.getElementById('summary').innerHTML = `
+        <div class="icon" style="background:var(--blue-bg);"></div>
+        <div><div class="k">Warehouse</div><div class="v">${warehouseName(seed.warehouses, audit.warehouseId)}</div></div>
+        <div class="icon" style="background:var(--green-bg);"></div>
+        <div><div class="k">Settlement</div><div class="v">${settlement.id} — ${statusBadge(settlement.status)}</div></div>
+        <div class="icon" style="background:var(--amber-bg);"></div>
+        <div><div class="k">Previous approved snapshot</div><div class="v">${prevSnapshot ? `${prevSnapshot.id} · ${fmtDateOnly(prevSnapshot.datetime)} · ${prevSnapshot.stockTotalCount} units` : 'None yet — this will be the first snapshot for this warehouse.'}</div></div>
+      `;
+
+      const movements = seed.ledgerEntries.filter((le) =>
+        le.warehouseId === audit.warehouseId && le.stockCountContribution &&
+        (!prevSnapshot || new Date(le.date) > new Date(prevSnapshot.datetime)));
+
+      document.getElementById('movements').innerHTML = movements.map((le) => `
+        <tr>
+          <td>${fmtDate(le.date)}</td>
+          <td>${le.eventType || le.operationType}</td>
+          <td>${le.shipmentStage.replaceAll('_', ' ')}</td>
+          <td>${varianceLabel(le.quantity)}</td>
+        </tr>`).join('') || '<tr><td colspan="4" class="note">No contributing movements recorded.</td></tr>';
+
+      const net = movements.reduce((s, le) => s + le.quantity, 0);
+      const newTotal = (prevSnapshot ? prevSnapshot.stockTotalCount : 0) + net;
+      document.getElementById('netLine').textContent = `Net movement: ${net >= 0 ? '+' : ''}${net} → new approved stock count: ${newTotal}`;
+
+      document.getElementById('confirmBtn').onclick = () => {
+        const snapshot = {
+          id: nextId(seed.snapshots, 'SNAP'),
+          warehouseId: audit.warehouseId,
+          stockTotalCount: newTotal,
+          approverUser: 'Ananya Rao',
+          datetime: nowIso(),
+          reconcile: true,
+          settlementId: settlement.id,
+          stockAuditId: audit.id,
+          previousSnapshotId: prevSnapshot ? prevSnapshot.id : null,
+        };
+        seed.snapshots.push(snapshot);
+        audit.status = 'CLOSED';
+        audit.closedAt = snapshot.datetime;
+        settlement.status = 'CLOSED';
+        settlement.approvedByUserId = 'U-APP-1';
+        settlement.reviewedByUserId = 'U-APP-1';
+        settlement.closedAt = snapshot.datetime;
+        settlement.snapshotId = snapshot.id;
+        saveStore(seed);
+
+        document.getElementById('confirmBtn').disabled = true;
+        document.getElementById('confirmation').innerHTML = `
+          <div class="hint" style="background:var(--green-bg); color:var(--green);">
+            Settlement ${settlement.id} approved and closed. Audit ${audit.id}: <code>IN_SETTLEMENT → CLOSED</code>.
+            New snapshot <strong>${snapshot.id}</strong> created for ${warehouseName(seed.warehouses, audit.warehouseId)} at <strong>${newTotal}</strong> units —
+            now the current approved reference; the next operational cycle begins.
+            <a href="screen-09-snapshot-history.html">View snapshot history →</a>
+          </div>`;
+      };
+    });
+  </script>
+</body>
+</html>

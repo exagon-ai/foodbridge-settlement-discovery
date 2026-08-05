@@ -1,0 +1,206 @@
+/* Shared discovery styling — Foodbridge Module Settlement.
+   Not a build step (plain CSS, linked directly); purely to avoid repeating ~150 lines
+   of identical rules across 9 standalone HTML files. Disposable, same as the screens. */
+
+:root {
+  color-scheme: light dark;
+  --green: #1a7f4b;
+  --green-bg: #e8f5ee;
+  --red: #b3261e;
+  --red-bg: #fdecea;
+  --amber: #9a6700;
+  --amber-bg: #fff3d6;
+  --blue: #0b5fc4;
+  --blue-bg: #e9f1fd;
+  --gray: #666;
+  --border: #dfe3e6;
+  --bg: #f7f8f9;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  margin: 0;
+  background: var(--bg);
+  color: #1c1f22;
+}
+
+a { color: var(--blue); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.9rem 1.5rem;
+  background: #fff;
+  border-bottom: 1px solid var(--border);
+}
+.topbar .crumbs { font-size: 0.85rem; color: var(--gray); }
+.topbar .crumbs a { color: var(--gray); }
+.topbar h1 { font-size: 1.05rem; margin: 0.15rem 0 0; }
+.role-pill {
+  font-size: 0.75rem; font-weight: 600; padding: 0.25rem 0.65rem; border-radius: 999px;
+  background: var(--blue-bg); color: var(--blue); white-space: nowrap;
+}
+.topbar-right { display: flex; align-items: center; gap: 0.6rem; }
+.btn.reset-demo {
+  font-size: 0.78rem; padding: 0.4rem 0.7rem; min-height: 36px;
+  color: var(--gray); border-color: var(--border); background: transparent;
+}
+.btn.reset-demo:hover { color: var(--red); border-color: var(--red); }
+
+main { max-width: 1080px; margin: 0 auto; padding: 1.5rem; }
+
+.note { color: var(--gray); font-size: 0.85rem; }
+.hint {
+  background: var(--blue-bg); color: #0a4a99; border-radius: 8px; padding: 0.75rem 1rem;
+  font-size: 0.85rem; margin: 1rem 0;
+}
+.hint.open-item { background: var(--amber-bg); color: var(--amber); }
+
+.stat-row { display: flex; gap: 1rem; margin-bottom: 1.25rem; flex-wrap: wrap; }
+.stat-card {
+  background: #fff; border: 1px solid var(--border); border-radius: 10px;
+  padding: 1rem 1.25rem; min-width: 180px; flex: 1;
+}
+.stat-card .label { font-size: 0.8rem; color: var(--gray); }
+.stat-card .value { font-size: 1.8rem; font-weight: 700; margin-top: 0.15rem; }
+.stat-card .sub { font-size: 0.75rem; color: var(--gray); }
+
+.card {
+  background: #fff; border: 1px solid var(--border); border-radius: 10px;
+  padding: 1rem 1.25rem; margin: 0.75rem 0;
+}
+
+table { border-collapse: collapse; width: 100%; font-size: 0.88rem; background: #fff; }
+th, td { padding: 0.6rem 0.75rem; text-align: left; border-bottom: 1px solid var(--border); }
+th { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--gray); }
+tr.clickable { cursor: pointer; }
+tr.clickable:hover { background: var(--bg); }
+tr.clickable:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+
+.badge {
+  display: inline-block; font-size: 0.72rem; font-weight: 600; padding: 0.2rem 0.55rem;
+  border-radius: 999px; white-space: nowrap;
+}
+.badge.status-in_progress { background: var(--blue-bg); color: var(--blue); }
+.badge.status-submitted, .badge.status-in_settlement, .badge.status-pending_review { background: var(--amber-bg); color: var(--amber); }
+.badge.status-closed, .badge.status-approved, .badge.status-resolved { background: var(--green-bg); color: var(--green); }
+.badge.status-open { background: var(--red-bg); color: var(--red); }
+
+.dot { display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 50%; margin-right: 0.4rem; }
+.dot.red { background: var(--red); }
+.dot.green { background: var(--green); }
+
+.variance-neg { color: var(--red); font-weight: 600; }
+.variance-pos { color: var(--green); font-weight: 600; }
+.variance-zero { color: var(--gray); }
+
+.btn {
+  display: inline-block; font-size: 0.9rem; font-weight: 600; padding: 0.875rem 1.25rem;
+  min-height: 44px; box-sizing: border-box;
+  border-radius: 8px; border: 1px solid var(--border); background: #fff; color: #1c1f22;
+  cursor: pointer; text-align: center;
+}
+/* Accessibility floor (resources/design/foodbridge-design-system.md §10): primary CTA label
+   never below 17px — discovery Addendum 004 found every primary button under this before. */
+.btn.primary { background: var(--green); border-color: var(--green); color: #fff; font-size: 1.0625rem; }
+.btn.primary:disabled { background: #a9c9b6; border-color: #a9c9b6; cursor: not-allowed; }
+.btn.danger { color: var(--red); border-color: var(--red); }
+.btn:hover:not(:disabled) { filter: brightness(0.97); }
+
+.actions-row { display: flex; gap: 0.6rem; justify-content: flex-end; margin-top: 1.25rem; }
+
+.tabs { display: flex; gap: 1.5rem; border-bottom: 1px solid var(--border); margin: 1rem 0 0; }
+/* .tab is a real <button> (accessibility floor: no onclick on non-interactive elements) —
+   reset default button chrome so it still reads as a tab, not a button. */
+.tab {
+  padding: 0.6rem 0; min-height: 44px; font-size: 0.88rem; font-weight: 600; color: var(--gray);
+  cursor: pointer; border: none; border-bottom: 2px solid transparent; background: none;
+  font-family: inherit;
+}
+.tab.active { color: var(--green); border-color: var(--green); }
+.tab-panel { display: none; padding: 1rem 0; }
+.tab-panel.active { display: block; }
+
+.field-row { display: flex; gap: 1rem; flex-wrap: wrap; margin: 0.6rem 0; }
+.field { flex: 1; min-width: 200px; }
+/* Radio/checkbox choice rows — accessibility floor: 44px touch target, grown via padding. */
+.choice-row {
+  display: flex; align-items: center; min-height: 44px; padding: 0.1rem 0.2rem; gap: 0.5rem;
+}
+.hero-number { font-size: 1.5rem; font-weight: 700; }
+.field label { display: block; font-size: 0.8rem; color: var(--gray); margin-bottom: 0.25rem; }
+.field input, .field select, .field textarea {
+  width: 100%; padding: 0.5rem 0.6rem; border: 1px solid var(--border); border-radius: 6px;
+  font-size: 0.88rem; font-family: inherit;
+}
+.field textarea { resize: vertical; min-height: 3.5rem; }
+.field input[type="radio"], .field input[type="checkbox"] {
+  width: auto; padding: 0; margin-right: 0.4rem; vertical-align: middle;
+}
+
+.detail-grid { display: grid; grid-template-columns: 28px 1fr; row-gap: 1.1rem; column-gap: 0.9rem; }
+.detail-grid .icon { width: 28px; height: 28px; border-radius: 6px; }
+.detail-grid .k { font-size: 0.8rem; color: var(--gray); }
+.detail-grid .v { font-size: 0.95rem; margin-top: 0.1rem; }
+
+.timeline-item { display: flex; gap: 0.8rem; padding: 0.7rem 0; border-bottom: 1px solid var(--border); }
+.timeline-item .when { font-size: 0.75rem; color: var(--gray); width: 130px; flex-shrink: 0; word-break: break-word; }
+.timeline-item .what strong { display: block; }
+.timeline-item .what span.meta { font-size: 0.78rem; color: var(--gray); }
+
+.comment {
+  border: 1px solid var(--border); border-radius: 8px; padding: 0.6rem 0.8rem; margin-bottom: 0.6rem;
+  font-size: 0.85rem; background: var(--bg);
+}
+.comment .who { font-weight: 600; font-size: 0.8rem; }
+.comment .when { color: var(--gray); font-size: 0.72rem; }
+
+.checklist { list-style: none; padding: 0; margin: 0; font-size: 0.85rem; }
+.checklist li { padding: 0.2rem 0; }
+.checklist li::before { content: "✓ "; color: var(--green); font-weight: 700; }
+
+fieldset { border: 1px solid var(--border); border-radius: 8px; margin: 0.75rem 0; }
+legend { font-size: 0.8rem; color: var(--gray); padding: 0 0.4rem; }
+
+/* Slide-in drawer + scrim — new interaction pattern (per feedback-01.md session-02, physical
+   count). Defined once here so any future screen needing a slide-in detail view reuses this
+   rather than reinventing it (design-system "one pattern per interaction" principle). */
+.scrim {
+  position: fixed; inset: 0; background: rgba(0, 0, 0, 0.35); z-index: 40;
+  opacity: 0; pointer-events: none; transition: opacity 0.2s ease;
+}
+.scrim.open { opacity: 1; pointer-events: auto; }
+
+.drawer {
+  position: fixed; top: 0; right: 0; height: 100%; width: min(460px, 92vw);
+  background: #fff; z-index: 41; box-shadow: -2px 0 24px rgba(0, 0, 0, 0.18);
+  transform: translateX(100%); transition: transform 0.22s ease;
+  display: flex; flex-direction: column;
+}
+.drawer.open { transform: translateX(0); }
+.drawer-header {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 1rem 1.25rem; border-bottom: 1px solid var(--border); flex-shrink: 0;
+}
+.drawer-close {
+  cursor: pointer; font-size: 1.3rem; line-height: 1; color: var(--gray);
+  background: none; border: none; padding: 0.4rem; min-width: 44px; min-height: 44px;
+}
+.drawer-body { padding: 1rem 1.25rem; overflow-y: auto; flex: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .scrim, .drawer { transition: none; }
+}
+
+/* Collapsed product row (physical count list) */
+.product-row {
+  display: flex; justify-content: space-between; align-items: center;
+  background: #fff; border: 1px solid var(--border); border-radius: 10px;
+  padding: 0.85rem 1.1rem; margin: 0.5rem 0; cursor: pointer;
+}
+.product-row:hover { background: var(--bg); }
+.product-row .chevron { color: var(--gray); font-size: 1.1rem; }

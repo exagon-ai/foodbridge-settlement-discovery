@@ -1,0 +1,320 @@
+{
+  "_comment": "Fake but representative data for discovery role-play of the Stock Audit / Ledger / Settlement / Snapshot lifecycle (discovery/instructions/inputs/session-01/settlements-requirements.md). Never imported by development/. Numbers are hand-picked to satisfy the spec's own variance-reconciliation rules (§4.2/§18.3) so the prototype's live validation logic has something real to check against — see discovery/instructions/addendum-002 for the one place a rule (§18.2) does NOT compose cleanly with those, flagged rather than silently resolved.",
+
+  "warehouses": [
+    { "id": "WH-01", "name": "Mumbai Central", "locationId": "LOC-01" },
+    { "id": "WH-02", "name": "Pune West", "locationId": "LOC-02" }
+  ],
+  "locations": [
+    { "id": "LOC-01", "name": "Mumbai" },
+    { "id": "LOC-02", "name": "Pune" }
+  ],
+  "users": [
+    { "id": "U-AUD-1", "name": "Priya Singh", "role": "auditor" },
+    { "id": "U-AUD-2", "name": "Ramesh Kulkarni", "role": "auditor" },
+    { "id": "U-APP-1", "name": "Ananya Rao", "role": "approver" }
+  ],
+  "products": [
+    { "id": "P-001", "name": "Fortune Sunflower Oil 5L Jar", "baseUom": "UNIT" },
+    { "id": "P-002", "name": "Tata Salt 1kg Pack", "baseUom": "UNIT" },
+    { "id": "P-003", "name": "Aashirvaad Atta 10kg Bag", "baseUom": "UNIT" },
+    { "id": "P-004", "name": "Amul Butter 500g", "baseUom": "UNIT" },
+    { "id": "P-005", "name": "Basmati Rice 25kg Bag", "baseUom": "UNIT" },
+    { "id": "P-006", "name": "Sunflower Oil (Bulk Drum)", "baseUom": "LITRE" },
+    { "id": "P-007", "name": "Wheat Flour (Bulk, Loose)", "baseUom": "KG" }
+  ],
+
+  "stockAudits": [
+    {
+      "id": "SA-3001",
+      "warehouseId": "WH-01",
+      "locationId": "LOC-01",
+      "auditorUserId": "U-AUD-1",
+      "status": "IN_PROGRESS",
+      "startedAt": "2026-08-04T09:00:00+05:30",
+      "note": "Counting in progress — 1 of 3 products counted. Used by screen-01 (Continue) and screen-03 (live count entry).",
+      "products": [
+        {
+          "productId": "P-002",
+          "counted": true,
+          "expectedCount": 200,
+          "actualCount": 200,
+          "variance": 0,
+          "baseUom": "UNIT",
+          "transactionValue": 20,
+          "transactionUom": "CASE",
+          "conversionFactor": 10,
+          "_comment": "Quantity type exercised for real (spec §11 worked example, addendum-002 row 11): 20 cases x 10 packs/case = 200 base units.",
+          "batches": [
+            { "batchNumber": "BATCH-221", "expiryDate": "2027-03-01",
+              "counts": { "verifiedOk": 200, "verifiedExpired": 0, "verifiedWaste": 0, "missing": 0, "extra": 0 } }
+          ]
+        },
+        { "productId": "P-001", "counted": false, "expectedCount": 60, "actualCount": null, "variance": null, "baseUom": "UNIT", "batches": [] },
+        { "productId": "P-003", "counted": false, "expectedCount": 40, "actualCount": null, "variance": null, "baseUom": "UNIT", "batches": [] }
+      ]
+    },
+    {
+      "id": "SA-3002",
+      "warehouseId": "WH-01",
+      "locationId": "LOC-01",
+      "auditorUserId": "U-AUD-1",
+      "status": "IN_PROGRESS",
+      "startedAt": "2026-08-03T09:15:00+05:30",
+      "note": "Fully counted, reconciled, ready to submit. Default audit for screen-04 (Audit Review).",
+      "products": [
+        {
+          "productId": "P-001",
+          "counted": true,
+          "expectedCount": 100,
+          "actualCount": 92,
+          "variance": 8,
+          "baseUom": "UNIT",
+          "batches": [
+            { "batchNumber": "BATCH-771", "expiryDate": "2026-12-10",
+              "counts": { "verifiedOk": 87, "verifiedExpired": 3, "verifiedWaste": 2, "missing": 8, "extra": 0 } }
+          ],
+          "comments": "3 expired on shelf, 2 crushed in a fallen stack, 3 unaccounted for.",
+          "evidence": {
+            "photos": [ { "caption": "Expired stock, shelf B4" }, { "caption": "Crushed stack, aisle 2" } ],
+            "documents": [ { "name": "SA-3002_Batch-771_CountSheet.pdf", "size": "410 KB" } ]
+          }
+        },
+        {
+          "productId": "P-004",
+          "counted": true,
+          "expectedCount": 50,
+          "actualCount": 54,
+          "variance": -4,
+          "baseUom": "UNIT",
+          "batches": [
+            { "batchNumber": "BATCH-118", "expiryDate": "2026-09-05",
+              "counts": { "verifiedOk": 50, "verifiedExpired": 0, "verifiedWaste": 0, "missing": 0, "extra": 4 } }
+          ],
+          "comments": "4 extra units found — likely a miscount on the last inbound receipt."
+        },
+        {
+          "productId": "P-005",
+          "counted": true,
+          "expectedCount": 30,
+          "actualCount": 30,
+          "variance": 0,
+          "baseUom": "UNIT",
+          "batches": [
+            { "batchNumber": "BATCH-902", "expiryDate": "2027-01-20",
+              "counts": { "verifiedOk": 30, "verifiedExpired": 0, "verifiedWaste": 0, "missing": 0, "extra": 0 } }
+          ]
+        },
+        {
+          "productId": "P-006",
+          "counted": true,
+          "expectedCount": 200,
+          "actualCount": 194,
+          "variance": 6,
+          "baseUom": "LITRE",
+          "_comment": "Non-UNIT baseUom exercised for real (addendum-002 row 11) — a bulk drum measured directly in litres, not a discrete-item count.",
+          "batches": [
+            { "batchNumber": "BATCH-DRUM-04", "expiryDate": "2026-11-30",
+              "counts": { "verifiedOk": 188, "verifiedExpired": 0, "verifiedWaste": 6, "missing": 6, "extra": 0 } }
+          ],
+          "comments": "6 litres contaminated by a slow valve leak — sealed off, still physically present but unusable."
+        }
+      ]
+    },
+    {
+      "id": "SA-2990",
+      "warehouseId": "WH-01",
+      "locationId": "LOC-01",
+      "auditorUserId": "U-AUD-1",
+      "status": "IN_SETTLEMENT",
+      "startedAt": "2026-07-31T09:00:00+05:30",
+      "submittedAt": "2026-08-01T14:20:00+05:30",
+      "settlementId": "SET-501",
+      "note": "Submitted, awaiting approver review. Default audit for screen-05 (Settlement Dashboard) and screen-06 (Settlement Review Detail) — mirrors the reference 'Product Settlement' screenshots.",
+      "products": [
+        {
+          "productId": "P-001",
+          "counted": true,
+          "expectedCount": 12,
+          "actualCount": 9,
+          "variance": 3,
+          "baseUom": "UNIT",
+          "batches": [
+            { "batchNumber": "BATCH-771-B", "expiryDate": "2027-02-01",
+              "counts": { "verifiedOk": 9, "verifiedExpired": 0, "verifiedWaste": 3, "missing": 3, "extra": 0 } }
+          ],
+          "reasonNarrative": "Driver logged 3 jars damaged in a crate collapse while unloading at stop #4.",
+          "suggestedResolutions": [
+            { "id": "damaged-crate-collapse", "label": "3 jars damaged, crate collapse at stop #4", "default": true },
+            { "id": "short-loaded", "label": "Short-loaded at warehouse" },
+            { "id": "other", "label": "Other" }
+          ],
+          "evidence": {
+            "photos": [
+              { "caption": "Crate collapse — stop #4" },
+              { "caption": "Stock count sheet" }
+            ],
+            "documents": [ { "name": "SA-2990_Batch-771-B_CountSheet.pdf", "size": "480 KB" } ]
+          },
+          "afterSettlement": [
+            "Write off 3 units as inventory loss",
+            "Reduce warehouse stock by 3 units",
+            "Close this variance item",
+            "Mark Stock Audit SA-2990 as settled"
+          ]
+        },
+        {
+          "productId": "P-002",
+          "counted": true,
+          "expectedCount": 40,
+          "actualCount": 45,
+          "variance": -5,
+          "baseUom": "UNIT",
+          "batches": [
+            { "batchNumber": "BATCH-225", "expiryDate": "2027-04-01",
+              "counts": { "verifiedOk": 40, "verifiedExpired": 0, "verifiedWaste": 0, "missing": 0, "extra": 5 } }
+          ],
+          "reasonNarrative": "5 extra packs found on the rack — unclear source, possibly a miscounted delivery.",
+          "evidence": { "photos": [], "documents": [] },
+          "afterSettlement": []
+        },
+        {
+          "productId": "P-007",
+          "counted": true,
+          "expectedCount": 50,
+          "actualCount": 47,
+          "variance": 3,
+          "baseUom": "KG",
+          "batches": [
+            { "batchNumber": "BATCH-BULK-11", "expiryDate": "2026-10-15",
+              "counts": { "verifiedOk": 44, "verifiedExpired": 0, "verifiedWaste": 3, "missing": 3, "extra": 0 } }
+          ],
+          "reasonNarrative": "3kg spilled during transfer from the delivery truck to bulk storage — swept up, still on-site pending disposal.",
+          "suggestedResolutions": [
+            { "id": "spilled-transfer", "label": "3kg spilled during truck-to-storage transfer", "default": true },
+            { "id": "other", "label": "Other" }
+          ],
+          "evidence": { "photos": [ { "caption": "Spillage, loading bay 2" } ], "documents": [] },
+          "afterSettlement": [
+            "Write off 3kg as inventory loss",
+            "Reduce warehouse stock by 3kg",
+            "Close this variance item",
+            "Mark Stock Audit SA-2990 as settled"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "SA-2900",
+      "warehouseId": "WH-02",
+      "locationId": "LOC-02",
+      "auditorUserId": "U-AUD-2",
+      "status": "CLOSED",
+      "startedAt": "2026-07-19T09:00:00+05:30",
+      "submittedAt": "2026-07-19T15:40:00+05:30",
+      "closedAt": "2026-07-20T11:05:00+05:30",
+      "settlementId": "SET-480",
+      "snapshotId": "SNAP-0007",
+      "products": [
+        {
+          "productId": "P-005",
+          "counted": true,
+          "expectedCount": 80,
+          "actualCount": 77,
+          "variance": 3,
+          "baseUom": "UNIT",
+          "batches": [
+            { "batchNumber": "BATCH-640", "expiryDate": "2026-11-15",
+              "counts": { "verifiedOk": 77, "verifiedExpired": 0, "verifiedWaste": 0, "missing": 3, "extra": 0 } }
+          ],
+          "reasonNarrative": "Third consecutive cycle with unexplained shrinkage on this SKU at this warehouse."
+        }
+      ]
+    }
+  ],
+
+  "settlements": [
+    {
+      "id": "SET-501",
+      "stockAuditId": "SA-2990",
+      "status": "PENDING_REVIEW",
+      "comments": [],
+      "actionTicketIds": ["AT-221"]
+    },
+    {
+      "id": "SET-480",
+      "stockAuditId": "SA-2900",
+      "status": "CLOSED",
+      "reviewedByUserId": "U-APP-1",
+      "approvedByUserId": "U-APP-1",
+      "reviewedAt": "2026-07-20T10:40:00+05:30",
+      "closedAt": "2026-07-20T11:05:00+05:30",
+      "comments": [
+        { "who": "Ananya Rao", "when": "2026-07-20T10:42:00+05:30", "text": "Third cycle in a row for this SKU — opening an investigation ticket before closing." }
+      ],
+      "actionTicketIds": ["AT-220"],
+      "snapshotId": "SNAP-0007"
+    }
+  ],
+
+  "actionTickets": [
+    {
+      "id": "AT-220",
+      "stockAuditId": "SA-2900",
+      "settlementId": "SET-480",
+      "productId": "P-005",
+      "batchNumber": "BATCH-640",
+      "warehouseId": "WH-02",
+      "title": "Investigate repeated waste — Pune West",
+      "description": "Basmati Rice 25kg Bag has shown a negative variance three cycles running at WH-02. Check handling/storage process.",
+      "status": "RESOLVED",
+      "assignedToUserId": "U-AUD-2",
+      "createdAt": "2026-07-20T11:00:00+05:30",
+      "resolvedAt": "2026-07-25T16:00:00+05:30"
+    },
+    {
+      "id": "AT-221",
+      "stockAuditId": "SA-2990",
+      "settlementId": "SET-501",
+      "productId": "P-001",
+      "batchNumber": "BATCH-771-B",
+      "warehouseId": "WH-01",
+      "title": "Review warehouse handling — crate collapse",
+      "description": "Confirm stacking/handling procedure at Mumbai Central after a crate collapse damaged stock during unloading.",
+      "status": "OPEN",
+      "assignedToUserId": "U-AUD-1",
+      "createdAt": "2026-08-02T09:00:00+05:30"
+    }
+  ],
+
+  "snapshots": [
+    {
+      "id": "SNAP-0006",
+      "warehouseId": "WH-01",
+      "stockTotalCount": 4820,
+      "approverUser": "Ananya Rao",
+      "datetime": "2026-07-15T18:00:00+05:30",
+      "reconcile": true,
+      "previousSnapshotId": "SNAP-0002"
+    },
+    {
+      "id": "SNAP-0007",
+      "warehouseId": "WH-02",
+      "stockTotalCount": 2210,
+      "approverUser": "Ananya Rao",
+      "datetime": "2026-07-20T11:05:00+05:30",
+      "reconcile": true,
+      "settlementId": "SET-480",
+      "stockAuditId": "SA-2900",
+      "previousSnapshotId": "SNAP-0004"
+    }
+  ],
+
+  "ledgerEntries": [
+    { "id": "LE-1", "productId": "P-001", "warehouseId": "WH-01", "operationType": "PURCHASE", "shipmentStage": "INBOUND_WAREHOUSE", "date": "2026-07-30T08:10:00+05:30", "referenceObject": [{ "objectType": "PURCHASE_ORDER", "objectId": "PO-4590" }], "stockCountContribution": false, "quantity": 12 },
+    { "id": "LE-2", "productId": "P-001", "warehouseId": "WH-01", "operationType": "PURCHASE", "shipmentStage": "AT_WAREHOUSE", "date": "2026-07-31T07:45:00+05:30", "referenceObject": [{ "objectType": "PURCHASE_ORDER", "objectId": "PO-4590" }], "stockCountContribution": true, "quantity": 12 },
+    { "id": "LE-3", "productId": "P-001", "warehouseId": "WH-01", "eventType": "WASTE", "shipmentStage": "AT_WAREHOUSE", "date": "2026-08-01T14:20:00+05:30", "referenceObject": [{ "objectType": "STOCK_AUDIT", "objectId": "SA-2990" }], "stockCountContribution": true, "quantity": -3 },
+    { "id": "LE-4", "productId": "P-005", "warehouseId": "WH-02", "operationType": "PURCHASE", "shipmentStage": "AT_WAREHOUSE", "date": "2026-07-05T09:00:00+05:30", "referenceObject": [{ "objectType": "PURCHASE_ORDER", "objectId": "PO-4102" }], "stockCountContribution": true, "quantity": 80 },
+    { "id": "LE-5", "productId": "P-005", "warehouseId": "WH-02", "eventType": "MISSING", "shipmentStage": "AT_WAREHOUSE", "date": "2026-07-19T15:40:00+05:30", "referenceObject": [{ "objectType": "STOCK_AUDIT", "objectId": "SA-2900" }], "stockCountContribution": true, "quantity": -3 }
+  ]
+}

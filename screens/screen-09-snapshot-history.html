@@ -1,0 +1,81 @@
+<!doctype html>
+<!--
+  DISCOVERY SCREEN 09 — Snapshot / Operational Cycle History
+  Standalone-openable.
+  Outgoing transitions: row expand → inline ledger-entries-during-cycle table (no further nav).
+  Spec: §13.3–13.4 (snapshot as new reference, operational cycle), §20 (traceability from
+  a snapshot back through ledger entries / audit / settlement / approver).
+  Rules: HTML/CSS/vanilla JS only. Data via shared.js's live-preview store (seeded from
+  ../seed-data/seed.json, persisted to localStorage). Disposable — "Reset demo data" restores it.
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Foodbridge Settlement — Snapshot History</title>
+  <link rel="stylesheet" href="shared.css" />
+</head>
+<body>
+  <div class="topbar">
+    <div>
+      <div class="crumbs"><a href="../index.html">← Discovery hub</a></div>
+      <h1>Snapshot History</h1>
+    </div>
+    <span class="role-pill">Approver · Ananya Rao</span>
+  </div>
+
+  <main>
+    <table>
+      <thead><tr><th>Snapshot</th><th>Warehouse</th><th>Approved stock</th><th>Approver</th><th>Date</th><th>Source</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p class="note">Each snapshot is the approved reference for the next operational cycle (§13.3) —
+      click a row to see the ledger movements that fed it (§13.4, §20).</p>
+  </main>
+
+  <script src="shared.js"></script>
+  <script>
+    loadStore().then((seed) => {
+      document.getElementById('rows').innerHTML = seed.snapshots.map((s) => {
+        const audit = s.stockAuditId ? byId(seed.stockAudits, s.stockAuditId) : null;
+        return `
+        <tr class="clickable" onclick="toggleRow('${s.id}')">
+          <td><strong>${s.id}</strong></td>
+          <td>${warehouseName(seed.warehouses, s.warehouseId)}</td>
+          <td>${s.stockTotalCount} units</td>
+          <td>${s.approverUser}</td>
+          <td>${fmtDate(s.datetime)}</td>
+          <td class="note">${audit ? `${audit.id} / ${s.settlementId}` : 'carried forward'}</td>
+          <td>▾</td>
+        </tr>
+        <tr id="detail-${s.id}" style="display:none;">
+          <td colspan="7" style="background:var(--bg); padding:0.75rem 1rem;">
+            ${renderMovements(seed, s)}
+          </td>
+        </tr>`;
+      }).join('');
+      makeRowsKeyboardAccessible('tr.clickable');
+    });
+
+    function renderMovements(seed, snapshot) {
+      const prev = snapshot.previousSnapshotId ? byId(seed.snapshots, snapshot.previousSnapshotId) : null;
+      const entries = seed.ledgerEntries.filter((le) =>
+        le.warehouseId === snapshot.warehouseId &&
+        new Date(le.date) <= new Date(snapshot.datetime) &&
+        (!prev || new Date(le.date) > new Date(prev.datetime)));
+      if (!entries.length) return '<span class="note">No ledger entries recorded for this cycle in the seed set.</span>';
+      return `<table style="background:transparent;">
+        <thead><tr><th>Date</th><th>Product</th><th>Event</th><th>Qty</th></tr></thead>
+        <tbody>
+          ${entries.map((le) => `<tr><td>${fmtDate(le.date)}</td><td>${productName(seed.products, le.productId)}</td><td>${le.eventType || le.operationType} · ${le.shipmentStage.replaceAll('_',' ')}</td><td>${varianceLabel(le.quantity)}</td></tr>`).join('')}
+        </tbody>
+      </table>`;
+    }
+
+    function toggleRow(id) {
+      const row = document.getElementById('detail-' + id);
+      row.style.display = row.style.display === 'none' ? '' : 'none';
+    }
+  </script>
+</body>
+</html>

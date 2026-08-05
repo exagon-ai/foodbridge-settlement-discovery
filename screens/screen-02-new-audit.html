@@ -1,0 +1,118 @@
+<!doctype html>
+<!--
+  DISCOVERY SCREEN 02 — New Audit
+  Rebuilt per discovery/instructions/inputs/session-01/feedback-03.md §4: now uses the shared
+  .drawer/.scrim pattern (arrives with the drawer already sliding open from the right, same
+  treatment as screen-06 — addendum-006), Location field removed (Warehouse alone is enough),
+  product search/selection removed entirely (that now lives only on screen-03, per feedback-03.md
+  §1), Warehouse defaults to the auditor's own home warehouse (a placeholder for a future
+  access-scoped list — see hint). "Start Audit" now shows an inline confirmation before
+  continuing, per feedback-03.md §2 ("everywhere submit should lead to inline confirmation").
+  Standalone-openable. Reachable from screen-01-audit-list (screen-01.html).
+  Outgoing transitions:
+    - ✕ / scrim click → screen-01.html
+    - "Start Audit" → creates a real StockAudit record in the live-preview store
+      (status IN_PROGRESS, empty products) → inline confirmation → "Continue to
+      Physical Count →" screen-03-physical-count.html?auditId=<new id>
+  Spec: §3.1 (audit creation — warehouse, auditor, date, start time).
+  Rules: HTML/CSS/vanilla JS only. Data via shared.js's live-preview store (seeded from
+  ../seed-data/seed.json, persisted to localStorage). Disposable — "Reset demo data" restores it.
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Foodbridge Settlement — New Audit</title>
+  <link rel="stylesheet" href="shared.css" />
+</head>
+<body>
+  <div class="topbar">
+    <div>
+      <div class="crumbs"><a href="screen-01.html">← Stock Audits</a></div>
+      <h1>New Stock Audit</h1>
+    </div>
+    <span class="role-pill">Auditor · Priya Singh</span>
+  </div>
+
+  <div class="scrim" id="scrim"></div>
+  <div class="drawer" id="drawer">
+    <div class="drawer-header">
+      <strong>New Stock Audit</strong>
+      <button class="drawer-close" id="drawerClose" aria-label="Close">✕</button>
+    </div>
+    <div class="drawer-body">
+      <div class="field">
+        <label>Warehouse</label>
+        <select id="warehouse"></select>
+        <p class="note">Defaults to your assigned warehouse. More locations will appear here
+          once location-level access is modeled — not yet in this prototype.</p>
+      </div>
+      <div class="field">
+        <label>Assigned auditor</label>
+        <select id="auditor"></select>
+      </div>
+      <div class="field-row">
+        <div class="field"><label>Audit date</label><input type="date" id="auditDate" value="2026-08-05" /></div>
+        <div class="field"><label>Start time</label><input type="time" id="startTime" value="09:00" /></div>
+      </div>
+
+      <div id="confirmation"></div>
+
+      <div class="actions-row">
+        <a class="btn" href="screen-01.html">Cancel</a>
+        <button class="btn primary" id="startBtn">Start Audit →</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="shared.js"></script>
+  <script>
+    loadStore().then((seed) => {
+      const wh = document.getElementById('warehouse');
+      wh.innerHTML = seed.warehouses.map((w) => `<option value="${w.id}">${w.name}</option>`).join('');
+      // "This warehouse as default" (feedback-03.md §4.3) — the current auditor's own warehouse,
+      // inferred here from their most recent audit since there's no real session/profile yet.
+      const homeAudit = seed.stockAudits.find((a) => a.auditorUserId === 'U-AUD-1');
+      if (homeAudit) wh.value = homeAudit.warehouseId;
+
+      document.getElementById('auditor').innerHTML = seed.users
+        .filter((u) => u.role === 'auditor')
+        .map((u) => `<option value="${u.id}" ${u.id === 'U-AUD-1' ? 'selected' : ''}>${u.name}</option>`).join('');
+
+      document.getElementById('drawerClose').addEventListener('click', () => location.href = 'screen-01.html');
+      document.getElementById('scrim').addEventListener('click', () => location.href = 'screen-01.html');
+      requestAnimationFrame(() => {
+        document.getElementById('scrim').classList.add('open');
+        document.getElementById('drawer').classList.add('open');
+      });
+
+      document.getElementById('startBtn').addEventListener('click', () => {
+        const warehouseName = byId(seed.warehouses, wh.value).name;
+        const auditDate = document.getElementById('auditDate').value || '2026-08-05';
+        const startTime = document.getElementById('startTime').value || '09:00';
+        const newAudit = {
+          id: nextId(seed.stockAudits, 'SA'),
+          warehouseId: wh.value,
+          auditorUserId: document.getElementById('auditor').value,
+          status: 'IN_PROGRESS',
+          startedAt: new Date(`${auditDate}T${startTime}:00+05:30`).toISOString(),
+          submittedAt: null,
+          settlementId: null,
+          note: 'Created live in the Discovery preview.',
+          products: [],
+        };
+        seed.stockAudits.push(newAudit);
+        saveStore(seed);
+
+        document.getElementById('startBtn').disabled = true;
+        document.getElementById('confirmation').innerHTML = `
+          <div class="hint" style="background:var(--green-bg); color:var(--green);">
+            Audit <strong>${newAudit.id}</strong> created for ${warehouseName}. Add products as you find
+            them on the rack from the Physical Count screen.
+            <a href="screen-03-physical-count.html?auditId=${newAudit.id}">Continue to Physical Count →</a>
+          </div>`;
+      });
+    });
+  </script>
+</body>
+</html>

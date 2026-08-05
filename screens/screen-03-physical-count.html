@@ -1,0 +1,348 @@
+<!doctype html>
+<!--
+  DISCOVERY SCREEN 03 — Physical Count (per-product, per-batch entry)
+  Rebuilt per discovery/instructions/inputs/session-01/feedback-02.md: search-and-add products
+  as the auditor walks rack by rack, batch/expiry optional, list collapsed by default with a
+  right-side slider drawer per product (Details / Evidence tabs) — right-side confirmed as the
+  standard (matches the reference screenshots' own drawer direction; an initial build used left,
+  corrected per human direction). Per feedback-03.md §1: search-and-add no longer auto-opens the
+  drawer — adding just inserts the collapsed row; the auditor may add every found product first,
+  then open and count each one in any order.
+  Standalone-openable (defaults to ?auditId=SA-3001, the seed's partially-counted example).
+  Outgoing transitions:
+    - "Review Audit →" → screen-04-audit-review.html?auditId=<id>
+  Spec: §3.2 (count/batch/expiry/comments/evidence), §3.3 (batch-level classification),
+  §4.1/§4.2 (variance + balance rule — implemented live below).
+  Rules: HTML/CSS/vanilla JS only. Data from ../seed-data/seed.json. Disposable.
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Foodbridge Settlement — Physical Count</title>
+  <link rel="stylesheet" href="shared.css" />
+</head>
+<body>
+  <div class="topbar">
+    <div>
+      <div class="crumbs"><a href="screen-01.html">← Stock Audits</a></div>
+      <h1 id="heading">Physical Count</h1>
+    </div>
+    <span class="role-pill">Auditor · Priya Singh</span>
+  </div>
+
+  <main>
+    <label>Found a product on the rack?</label>
+    <input id="productSearch" placeholder="Search a product to add…" autocomplete="off" />
+    <div id="searchResults" class="card" style="background:var(--bg); margin-top:0.4rem; display:none;"></div>
+
+    <div id="products" style="margin-top:1rem;"></div>
+
+    <div class="actions-row">
+      <a class="btn" href="screen-01.html">Save &amp; exit</a>
+      <button class="btn primary" id="reviewBtn">Review Audit →</button>
+    </div>
+  </main>
+
+  <!-- Slide-in drawer: one instance, repopulated per product on open -->
+  <div class="scrim" id="scrim"></div>
+  <div class="drawer" id="drawer">
+    <div class="drawer-header">
+      <strong id="drawerTitle">Product</strong>
+      <button class="drawer-close" id="drawerClose" aria-label="Close">✕</button>
+    </div>
+    <div class="drawer-body">
+      <div class="tabs" id="drawerTabs">
+        <button type="button" class="tab active" data-panel="panel-details">Details</button>
+        <button type="button" class="tab" data-panel="panel-evidence">Evidence</button>
+      </div>
+
+      <div class="tab-panel active" id="panel-details">
+        <p class="note" id="expectedNote"></p>
+        <div class="field-row">
+          <div class="field"><label>Batch number <span class="note">(optional)</span></label><input id="f-batch" /></div>
+          <div class="field"><label>Expiry date <span class="note">(optional)</span></label><input type="date" id="f-expiry" /></div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label>Verified OK</label><input type="number" min="0" id="f-ok" /></div>
+          <div class="field"><label>Verified expired</label><input type="number" min="0" id="f-expired" /></div>
+          <div class="field"><label>Verified waste</label><input type="number" min="0" id="f-waste" /></div>
+          <div class="field"><label>Missing <span class="note">(auto)</span></label><input type="number" id="f-missing" disabled /></div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label>Extra</label><input type="number" min="0" id="f-extra" /></div>
+        </div>
+        <div class="field">
+          <label>Comments / notes</label>
+          <textarea id="f-comments"></textarea>
+        </div>
+        <div class="result note" id="result" style="margin-top:0.5rem;"></div>
+      </div>
+
+      <div class="tab-panel" id="panel-evidence">
+        <p class="note">Evidence is optional (§3.2) — attach a photo or document if it helps the
+          settlement review later.</p>
+        <div class="evidence-chips" id="evidenceChips" style="display:flex; gap:0.4rem; flex-wrap:wrap; margin-bottom:0.6rem;"></div>
+        <div style="display:flex; gap:0.5rem;">
+          <button type="button" class="btn" id="addPhoto">📷 Add photo</button>
+          <button type="button" class="btn" id="addDoc">📄 Add document</button>
+        </div>
+      </div>
+
+      <div class="actions-row">
+        <button type="button" class="btn primary" id="saveDrawerBtn">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="shared.js"></script>
+  <script>
+    const auditId = qp('auditId', 'SA-3001');
+    let seed, audit, products, originalProducts, openIndex = null;
+
+    loadStore().then((s) => {
+      seed = s;
+      audit = byId(seed.stockAudits, auditId);
+      document.getElementById('heading').textContent = `Physical Count — ${audit.id}`;
+      document.getElementById('reviewBtn').onclick = () => {
+        persist();
+        location.href = `screen-04-audit-review.html?auditId=${audit.id}`;
+      };
+
+      // Keep a lookup of each product's original record (reasonNarrative,
+      // suggestedResolutions, afterSettlement, evidence descriptions, etc.) so
+      // persist() can preserve fields this screen doesn't itself edit.
+      originalProducts = {};
+      audit.products.forEach((p) => { originalProducts[p.productId] = p; });
+
+      // Working copy of the audit's products, normalized to a flat per-product state shape.
+      // Search-added products (found unexpectedly on the rack) get expectedCount 0 — an
+      // unscoped find reconciles naturally as an EXTRA classification (§4.2), no new concept needed.
+      products = audit.products.map((p) => {
+        const batch = p.batches[0] || {};
+        const c = batch.counts || {};
+        const ev = p.evidence || { photos: [], documents: [] };
+        return {
+          productId: p.productId, expectedCount: p.expectedCount, baseUom: p.baseUom,
+          counted: !!p.counted, adHoc: p.expectedCount === 0 && !p.counted,
+          batchNumber: batch.batchNumber || '', expiryDate: batch.expiryDate || '',
+          ok: c.verifiedOk || 0, expired: c.verifiedExpired || 0, waste: c.verifiedWaste || 0,
+          extra: c.extra || 0, comments: p.comments || '',
+          evidence: [
+            ...ev.photos.map((ph) => ({ type: 'photo', label: ph.caption })),
+            ...ev.documents.map((d) => ({ type: 'doc', label: d.name })),
+          ],
+        };
+      });
+
+      renderList();
+      initTabs(document.getElementById('drawerTabs').parentElement);
+      wireSearch();
+      wireDrawer();
+    });
+
+    function actualOf(p) { return p.ok + p.expired + p.waste + p.extra; }
+    // Variance = Expected − Actual (human decision 2026-08-05, discovery Addendum 013):
+    // positive = shortfall, negative = surplus. Reverses this module's prior reading of
+    // §4.1/§18.3's `Actual − Expected`.
+    function varianceOf(p) { return p.expectedCount - actualOf(p); }
+    // Missing is no longer a manually-classified reason (spec §4.1 treats it as one of
+    // three independent shortfall inputs); it's now whatever the classified fields
+    // (ok/expired/waste/extra) don't already account for — i.e. the residual shortfall.
+    function missingOf(p) { return Math.max(varianceOf(p), 0); }
+
+    // Writes the working `products` array back into the live-preview store so the
+    // count survives navigation to Audit Review / Settlement Dashboard, unlike the
+    // old in-memory-only prototype.
+    function persist() {
+      audit.products = products.map((p) => Object.assign({}, originalProducts[p.productId] || {}, {
+        productId: p.productId,
+        expectedCount: p.expectedCount,
+        baseUom: p.baseUom,
+        counted: !!(p.ok || p.expired || p.waste || p.extra || p.batchNumber),
+        actualCount: actualOf(p),
+        variance: varianceOf(p),
+        comments: p.comments,
+        batches: [{
+          batchNumber: p.batchNumber, expiryDate: p.expiryDate,
+          counts: { verifiedOk: p.ok, verifiedExpired: p.expired, verifiedWaste: p.waste, missing: missingOf(p), extra: p.extra },
+        }],
+        evidence: {
+          photos: p.evidence.filter((e) => e.type === 'photo').map((e) => ({ caption: e.label })),
+          documents: p.evidence.filter((e) => e.type === 'doc').map((e) => ({ name: e.label, size: '—' })),
+        },
+      }));
+      saveStore(seed);
+    }
+
+    function renderList() {
+      const container = document.getElementById('products');
+      container.innerHTML = products.map((p, i) => {
+        const product = byId(seed.products, p.productId);
+        const touched = p.ok || p.expired || p.waste || p.extra || p.batchNumber;
+        let statusHtml;
+        if (!touched) {
+          statusHtml = '<span class="badge status-in_progress">Not counted</span>';
+        } else {
+          const v = varianceOf(p);
+          statusHtml = v === 0
+            ? '<span class="badge status-closed">Balanced ✓</span>'
+            : `<span class="badge status-open">Variance ${v > 0 ? '+' : ''}${v}</span>`;
+        }
+        return `
+        <div class="product-row" data-idx="${i}">
+          <div>
+            <strong>${product.name}</strong>${p.adHoc ? ' <span class="note">(found on rack — not in original scope)</span>' : ''}
+            <div class="note">${p.batchNumber ? `Batch ${p.batchNumber} · ` : ''}Expected: ${p.adHoc ? 'n/a' : p.expectedCount + ' ' + p.baseUom}</div>
+          </div>
+          <div style="display:flex; align-items:center; gap:0.75rem;">
+            ${statusHtml}
+            <span class="chevron">›</span>
+          </div>
+        </div>`;
+      }).join('');
+      container.querySelectorAll('.product-row').forEach((row) => {
+        row.addEventListener('click', () => openDrawer(Number(row.dataset.idx)));
+      });
+      persist();
+    }
+
+    function wireSearch() {
+      const input = document.getElementById('productSearch');
+      const resultsBox = document.getElementById('searchResults');
+      input.addEventListener('input', () => {
+        const q = input.value.trim().toLowerCase();
+        if (!q) { resultsBox.style.display = 'none'; resultsBox.innerHTML = ''; return; }
+        const inListIds = products.map((p) => p.productId);
+        const matches = seed.products.filter((p) =>
+          p.name.toLowerCase().includes(q) && !inListIds.includes(p.id));
+        resultsBox.style.display = 'block';
+        resultsBox.innerHTML = matches.length
+          ? matches.map((p) => `
+              <div style="display:flex; justify-content:space-between; align-items:center; padding:0.35rem 0;">
+                <span>${p.name}</span>
+                <button type="button" class="btn add-found" data-id="${p.id}">+ Add</button>
+              </div>`).join('')
+          : '<span class="note">No matching products.</span>';
+        resultsBox.querySelectorAll('.add-found').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            // Expected is derived from the ledger's AT_WAREHOUSE quantity for this product
+            // at this audit's warehouse, not hardcoded to 0 — a search-added product can
+            // genuinely be in scope if the ledger already shows it physically here (§2.3).
+            const expected = expectedAtWarehouse(seed, btn.dataset.id, audit.warehouseId);
+            products.push({
+              productId: btn.dataset.id, expectedCount: expected, baseUom: 'UNIT',
+              counted: false, adHoc: expected === 0, batchNumber: '', expiryDate: '',
+              ok: 0, expired: 0, waste: 0, extra: 0, comments: '', evidence: [],
+            });
+            input.value = '';
+            resultsBox.style.display = 'none';
+            renderList();
+            // Deliberately no auto-open (feedback-03.md §1.1) — auditor may search-add every
+            // product found on the rack first, then open each row to count, in any order.
+          });
+        });
+      });
+    }
+
+    function wireDrawer() {
+      const scrim = document.getElementById('scrim');
+      const drawer = document.getElementById('drawer');
+      const close = () => {
+        if (openIndex !== null) saveDrawer();
+        scrim.classList.remove('open');
+        drawer.classList.remove('open');
+        openIndex = null;
+        renderList();
+      };
+      document.getElementById('drawerClose').addEventListener('click', close);
+      scrim.addEventListener('click', close);
+      document.getElementById('saveDrawerBtn').addEventListener('click', close);
+
+      ['f-batch', 'f-expiry', 'f-ok', 'f-expired', 'f-waste', 'f-extra', 'f-comments']
+        .forEach((id) => document.getElementById(id).addEventListener('input', recomputeDrawer));
+
+      document.getElementById('addPhoto').addEventListener('click', () => addEvidence('📷', 'photo'));
+      document.getElementById('addDoc').addEventListener('click', () => addEvidence('📄', 'doc'));
+    }
+
+    function openDrawer(idx) {
+      if (openIndex !== null) saveDrawer();
+      openIndex = idx;
+      const p = products[idx];
+      const product = byId(seed.products, p.productId);
+      document.getElementById('drawerTitle').textContent = product.name;
+      document.getElementById('expectedNote').textContent = p.adHoc
+        ? 'Not in original audit scope — found on the rack. Record what you counted; it will show as an unscoped EXTRA.'
+        : `Expected: ${p.expectedCount} ${p.baseUom} (as per audit scope)`;
+      document.getElementById('f-batch').value = p.batchNumber;
+      document.getElementById('f-expiry').value = p.expiryDate;
+      document.getElementById('f-ok').value = p.ok;
+      document.getElementById('f-expired').value = p.expired;
+      document.getElementById('f-waste').value = p.waste;
+      document.getElementById('f-extra').value = p.extra;
+      document.getElementById('f-comments').value = p.comments;
+      renderEvidenceChips(p);
+      recomputeDrawer();
+
+      // Always reopen on the Details tab
+      document.querySelectorAll('#drawerTabs .tab').forEach((t) => t.classList.remove('active'));
+      document.querySelectorAll('.tab-panel').forEach((tp) => tp.classList.remove('active'));
+      document.querySelector('#drawerTabs .tab[data-panel="panel-details"]').classList.add('active');
+      document.getElementById('panel-details').classList.add('active');
+
+      document.getElementById('scrim').classList.add('open');
+      document.getElementById('drawer').classList.add('open');
+    }
+
+    function saveDrawer() {
+      const p = products[openIndex];
+      p.batchNumber = document.getElementById('f-batch').value;
+      p.expiryDate = document.getElementById('f-expiry').value;
+      p.ok = Number(document.getElementById('f-ok').value) || 0;
+      p.expired = Number(document.getElementById('f-expired').value) || 0;
+      p.waste = Number(document.getElementById('f-waste').value) || 0;
+      p.extra = Number(document.getElementById('f-extra').value) || 0;
+      p.comments = document.getElementById('f-comments').value;
+    }
+
+    function recomputeDrawer() {
+      const p = products[openIndex];
+      const ok = Number(document.getElementById('f-ok').value) || 0;
+      const expired = Number(document.getElementById('f-expired').value) || 0;
+      const waste = Number(document.getElementById('f-waste').value) || 0;
+      const extra = Number(document.getElementById('f-extra').value) || 0;
+      const actual = ok + expired + waste + extra;
+      const variance = p.expectedCount - actual;
+      document.getElementById('f-missing').value = Math.max(variance, 0);
+      document.getElementById('result').innerHTML =
+        `Actual: <strong>${actual}</strong> &nbsp; Variance: ${auditVarianceLabel(variance)}`;
+    }
+
+    function renderEvidenceChips(p) {
+      const box = document.getElementById('evidenceChips');
+      box.innerHTML = '';
+      p.evidence.forEach((item, i) => {
+        const chip = document.createElement('span');
+        chip.className = 'badge';
+        chip.style.background = 'var(--bg)';
+        chip.style.border = '1px solid var(--border)';
+        chip.textContent = (item.type === 'photo' ? '📷 ' : '📄 ') + item.label + ' ';
+        const x = document.createElement('a');
+        x.href = '#'; x.textContent = '✕';
+        x.onclick = (e) => { e.preventDefault(); p.evidence.splice(i, 1); renderEvidenceChips(p); };
+        chip.appendChild(x);
+        box.appendChild(chip);
+      });
+    }
+
+    function addEvidence(icon, kind) {
+      const p = products[openIndex];
+      const n = p.evidence.length + 1;
+      const ext = kind === 'photo' ? 'jpg' : 'pdf';
+      p.evidence.push({ type: kind, label: `${kind}-${openIndex + 1}-${n}.${ext}` });
+      renderEvidenceChips(p);
+    }
+  </script>
+</body>
+</html>

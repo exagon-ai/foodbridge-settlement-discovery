@@ -1,0 +1,94 @@
+<!doctype html>
+<!--
+  DISCOVERY WIRING — Foodbridge Module Settlement
+  ---------------------------------------------------------
+  This file is the WIRING only — the hub + transition map. It holds NO screen
+  content; screens live in screens/. The transition map below is the proto-FSM
+  that SSOT-1 (state-machine) and SSOT-5 (workflow) are later derived from.
+  Rules:
+  - HTML/CSS/vanilla JS only. No frameworks, no build step, no real API calls.
+  - Screens are standalone-openable and link to each other; this hub is the entry.
+  - Use seed-data/seed.json for any data.
+  - Disposable. When a version is accepted, snapshot the whole folder
+    (screens/ + index.html + seed-data) into versions/vN/.
+  - Nothing here is imported by development/. It only informs the SSOTs.
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Foodbridge Module Settlement — Discovery (wiring)</title>
+  <link rel="stylesheet" href="screens/shared.css" />
+  <style>
+    main { max-width: 900px; }
+    .lane { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--gray); margin: 1.5rem 0 0.4rem; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div><h1 style="margin:0;">Foodbridge Module Settlement — Discovery Prototype (wiring hub)</h1></div>
+  </div>
+  <main>
+    <p class="note">Iteration goal: role-play the Stock Audit → Settlement → Snapshot lifecycle from
+      <code>settlements-requirements.md</code>,
+      using interaction patterns ported from the reference "Product Settlement" screenshots.</p>
+
+    <p class="hint open-item">Scope caveat (Addendum 005, open item 1, still unresolved): this
+      iteration prototypes the <strong>full</strong> Ledger + Audit + Settlement + Snapshot
+      lifecycle. If a human decision later narrows this module to the Settlement stage only,
+      screens 1–4 and 9 belong to whatever module owns Audit/Ledger instead.</p>
+
+    <div class="lane">Auditor</div>
+    <ul>
+      <li><a href="screens/screen-01.html">01 — Stock Audit List</a> — auditor's queue; entry point.</li>
+      <li><a href="screens/screen-02-new-audit.html">02 — New Audit</a> — warehouse/auditor/date only (right drawer, arrives open); products no longer pre-selected here, per feedback-03.md.</li>
+      <li><a href="screens/screen-03-physical-count.html">03 — Physical Count</a> — search-and-add products while walking racks, collapsed list, right drawer per product (no auto-open), live variance + reconciliation check.</li>
+      <li><a href="screens/screen-04-audit-review.html">04 — Audit Review</a> — same collapsed-list + right-drawer pattern as 03, editable; submit blocked until reconciled.</li>
+    </ul>
+
+    <div class="lane">Approver</div>
+    <ul>
+      <li><a href="screens/screen-05-settlement-dashboard.html">05 — Settlement Dashboard</a> — direct port of the reference list pattern.</li>
+      <li><a href="screens/screen-06-settlement-review.html">06 — Settlement Review Detail</a> — direct port of the reference Details/Evidence/Activity Log/Comments drawer.</li>
+      <li><a href="screens/screen-07-action-ticket.html">07 — Action Ticket</a> — optional, off the review screen.</li>
+      <li><a href="screens/screen-08-closure-snapshot.html">08 — Closure &amp; Snapshot Confirm</a> — reconciliation summary, confirm new snapshot.</li>
+      <li><a href="screens/screen-09-snapshot-history.html">09 — Snapshot / Cycle History</a> — past snapshots, drill into a cycle's ledger entries.</li>
+      <li><a href="screens/screen-10-tickets-dashboard.html">10 — Tickets Dashboard</a> — all action tickets, filterable by status (added per feedback-01.md, discovery addendum-005 rec. 4).</li>
+    </ul>
+
+    <p><a href="screens/screen-01.html"><strong>▶ Start the flow →</strong></a></p>
+
+    <h2>Transition map (→ SSOT-1 state-machine / SSOT-5 workflow)</h2>
+    <table>
+      <thead><tr><th>From screen / state</th><th>Event</th><th>To</th></tr></thead>
+      <tbody>
+        <tr><td>01 Stock Audit List</td><td>New Audit</td><td>02 New Audit (drawer opens over 01)</td></tr>
+        <tr><td>01 Stock Audit List</td><td>Continue Count (row, IN_PROGRESS, not fully counted)</td><td>03 Physical Count</td></tr>
+        <tr><td>01 Stock Audit List</td><td>Review (row, IN_PROGRESS, fully counted)</td><td>04 Audit Review</td></tr>
+        <tr><td>01 Stock Audit List</td><td>View in Settlement (row, IN_SETTLEMENT)</td><td>05 Settlement Dashboard</td></tr>
+        <tr><td>01 Stock Audit List</td><td>View history (row, CLOSED)</td><td>09 Snapshot History</td></tr>
+        <tr><td>02 New Audit</td><td>✕ / scrim click</td><td>01 Stock Audit List</td></tr>
+        <tr><td>02 New Audit</td><td>Start Audit</td><td>inline confirmation → "Continue to Physical Count" → 03</td></tr>
+        <tr><td>03 Physical Count</td><td>search + Add (row only, no auto-open)</td><td>stays 03, row added to collapsed list</td></tr>
+        <tr><td>03 Physical Count</td><td>row click</td><td>right drawer opens (Details/Evidence, editable)</td></tr>
+        <tr><td>03 Physical Count</td><td>Review Audit</td><td>04 Audit Review</td></tr>
+        <tr><td>04 Audit Review</td><td>row click</td><td>right drawer opens (Details/Evidence, editable — same as 03)</td></tr>
+        <tr><td>04 Audit Review</td><td>Submit Audit (blocked unless every product reconciles — §18.1–18.3)</td><td>inline confirmation — <code>IN_PROGRESS → IN_SETTLEMENT</code>, ledger adjustments created; link to 05</td></tr>
+        <tr><td>05 Settlement Dashboard</td><td>row expand</td><td>inline mismatch-products table</td></tr>
+        <tr><td>05 Settlement Dashboard</td><td>View &amp; Resolve (mismatch row)</td><td>06 Settlement Review Detail</td></tr>
+        <tr><td>06 Settlement Review Detail</td><td>Keep Pending</td><td>stays 06, no status change</td></tr>
+        <tr><td>06 Settlement Review Detail</td><td>Resolve</td><td>ledger adjustment confirmed; offers 07 (optional) and 08</td></tr>
+        <tr><td>07 Action Ticket</td><td>Create Ticket</td><td>ticket OPEN, linked to audit + settlement; back to 06</td></tr>
+        <tr><td>08 Closure &amp; Snapshot Confirm</td><td>Confirm Closure &amp; Create Snapshot</td><td><code>IN_SETTLEMENT → CLOSED</code>, settlement <code>PENDING_REVIEW → APPROVED → CLOSED</code>, new snapshot created; continue to 09</td></tr>
+        <tr><td>09 Snapshot History</td><td>row expand</td><td>inline ledger-entries-during-cycle table (terminal — no further nav)</td></tr>
+        <tr><td>05 Settlement Dashboard</td><td>View Tickets</td><td>10 Tickets Dashboard</td></tr>
+        <tr><td>07 Action Ticket</td><td>Create Ticket → View Tickets Dashboard</td><td>10 Tickets Dashboard</td></tr>
+        <tr><td>10 Tickets Dashboard</td><td>row click</td><td>06 Settlement Review Detail (the settlement the ticket came from)</td></tr>
+        <tr><td>10 Tickets Dashboard</td><td>+ New Ticket</td><td>07 Action Ticket</td></tr>
+      </tbody>
+    </table>
+    <p class="note">Data for every screen comes from <a href="seed-data/seed.json">seed-data/seed.json</a>.
+      Screen-level file headers carry the same transitions inline.</p>
+  </main>
+</body>
+</html>

@@ -1,0 +1,128 @@
+<!doctype html>
+<!--
+  DISCOVERY SCREEN 07 — Action Ticket
+  Standalone-openable (defaults to ?auditId=SA-2990&productId=P-001).
+  Outgoing transitions:
+    - "Create Ticket" → in-place confirmation (reuses seed's AT-221 as the "just created" ticket)
+    - "Back to Settlement Review" → screen-06-settlement-review.html?auditId=<id>&productId=<id>
+  Spec: §5.3 (Action Tickets — linked to audit/settlement/product/batch/warehouse/finding;
+  closure must not depend on ticket completion unless explicitly configured).
+  Rules: HTML/CSS/vanilla JS only. Data via shared.js's live-preview store (seeded from
+  ../seed-data/seed.json, persisted to localStorage). Disposable — "Reset demo data" restores it.
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Foodbridge Settlement — Action Ticket</title>
+  <link rel="stylesheet" href="shared.css" />
+</head>
+<body>
+  <div class="topbar">
+    <div>
+      <div class="crumbs"><a id="backLink" href="screen-06-settlement-review.html">← Settlement Review</a></div>
+      <h1>New Action Ticket</h1>
+    </div>
+    <span class="role-pill">Approver · Ananya Rao</span>
+  </div>
+
+  <main>
+    <div class="card">
+      <div class="detail-grid" id="context"></div>
+    </div>
+
+    <div class="card">
+      <div class="field">
+        <label>Title</label>
+        <input id="title" value="Review warehouse handling — crate collapse" />
+      </div>
+      <div class="field">
+        <label>Description</label>
+        <textarea id="description">Confirm stacking/handling procedure at the warehouse after stock was damaged during unloading.</textarea>
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label>Assign to</label>
+          <select id="assignee"></select>
+        </div>
+        <div class="field">
+          <label>Status</label>
+          <select id="status"><option>OPEN</option></select>
+        </div>
+      </div>
+    </div>
+
+    <p class="hint">Per §5.3: audit closure must not depend on this ticket's completion unless
+      explicitly configured — closing this settlement (screen-08) is not blocked by this ticket
+      staying open.</p>
+
+    <div id="confirmation"></div>
+
+    <div class="actions-row">
+      <a class="btn" href="#" id="cancelLink">Cancel</a>
+      <button class="btn primary" id="createBtn">Create Ticket</button>
+    </div>
+  </main>
+
+  <script src="shared.js"></script>
+  <script>
+    const auditId = qp('auditId', 'SA-2990');
+    const productId = qp('productId', 'P-001');
+    document.getElementById('backLink').href = `screen-06-settlement-review.html?auditId=${auditId}&productId=${productId}`;
+    document.getElementById('cancelLink').href = `screen-06-settlement-review.html?auditId=${auditId}&productId=${productId}`;
+
+    loadStore().then((seed) => {
+      const audit = byId(seed.stockAudits, auditId);
+      const p = audit.products.find((x) => x.productId === productId);
+      const product = byId(seed.products, productId);
+
+      document.getElementById('context').innerHTML = `
+        <div class="icon" style="background:var(--blue-bg);"></div>
+        <div><div class="k">Stock Audit</div><div class="v">${audit.id}</div></div>
+        <div class="icon" style="background:var(--blue-bg);"></div>
+        <div><div class="k">Settlement</div><div class="v">${audit.settlementId || '—'}</div></div>
+        <div class="icon" style="background:var(--blue-bg);"></div>
+        <div><div class="k">Product / Batch</div><div class="v">${product.name} · ${p.batches[0]?.batchNumber || '—'}</div></div>
+        <div class="icon" style="background:var(--blue-bg);"></div>
+        <div><div class="k">Warehouse</div><div class="v">${warehouseName(seed.warehouses, audit.warehouseId)}</div></div>
+        <div class="icon" style="background:var(--amber-bg);"></div>
+        <div><div class="k">Finding</div><div class="v">${p.reasonNarrative || '—'}</div></div>
+      `;
+
+      document.getElementById('assignee').innerHTML = seed.users
+        .map((u) => `<option value="${u.id}">${u.name}</option>`).join('');
+
+      document.getElementById('createBtn').onclick = () => {
+        const ticket = {
+          id: nextId(seed.actionTickets, 'AT'),
+          stockAuditId: audit.id,
+          settlementId: audit.settlementId,
+          productId,
+          batchNumber: p.batches[0]?.batchNumber || '',
+          warehouseId: audit.warehouseId,
+          title: document.getElementById('title').value,
+          description: document.getElementById('description').value,
+          status: 'OPEN',
+          assignedToUserId: document.getElementById('assignee').value,
+          createdAt: nowIso(),
+        };
+        seed.actionTickets.push(ticket);
+        const settlement = byId(seed.settlements, audit.settlementId);
+        if (settlement) {
+          settlement.actionTicketIds = [...(settlement.actionTicketIds || []), ticket.id];
+        }
+        saveStore(seed);
+
+        document.getElementById('createBtn').disabled = true;
+        document.getElementById('confirmation').innerHTML = `
+          <div class="hint" style="background:var(--green-bg); color:var(--green);">
+            Ticket <strong>${ticket.id}</strong> created and linked to ${audit.id} / ${audit.settlementId}.
+            <a href="screen-06-settlement-review.html?auditId=${auditId}&productId=${productId}">← Back to Settlement Review</a>
+            &nbsp;·&nbsp;
+            <a href="screen-10-tickets-dashboard.html">View Tickets Dashboard →</a>
+          </div>`;
+      };
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,353 @@
+<!doctype html>
+<!--
+  DISCOVERY SCREEN 04 — Audit Review (pre-submit)
+  Rebuilt per discovery/instructions/inputs/session-01/feedback-03.md §3: now mirrors
+  screen-03's collapsed-list + right-drawer pattern (Details/Evidence tabs, editable count
+  fields) rather than a static read-only summary table — "the user reviewing it might want to
+  change something." No search-and-add here (scope is fixed by this point); the drawer is the
+  same shared .drawer/.scrim component. Submit still shows an inline confirmation
+  (feedback-03.md §2), now with the reconciliation gate recomputed live as the reviewer edits.
+  Standalone-openable (defaults to ?auditId=SA-3002, the seed's fully-counted, reconciled example).
+  Outgoing transitions:
+    - row click → right drawer (edit in place)
+    - "Submit Audit" → inline confirmation → link to screen-05-settlement-dashboard.html
+  Spec: §3.4 (review before submission), §3.5 (submission → IN_PROGRESS to IN_SETTLEMENT),
+  §18.1–18.3 (submission must be blocked while any product's classification doesn't reconcile).
+  Rules: HTML/CSS/vanilla JS only. Data via shared.js's live-preview store (seeded from
+  ../seed-data/seed.json, persisted to localStorage). Disposable — "Reset demo data" restores it.
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Foodbridge Settlement — Audit Review</title>
+  <link rel="stylesheet" href="shared.css" />
+</head>
+<body>
+  <div class="topbar">
+    <div>
+      <div class="crumbs"><a href="screen-01.html">← Stock Audits</a></div>
+      <h1 id="heading">Audit Review</h1>
+    </div>
+    <span class="role-pill">Auditor · Priya Singh</span>
+  </div>
+
+  <main>
+    <div id="banner"></div>
+    <div id="products"></div>
+
+    <div id="confirmation"></div>
+
+    <div class="actions-row">
+      <a class="btn" href="screen-01.html">Back</a>
+      <button class="btn primary" id="submitBtn">Submit Audit</button>
+    </div>
+  </main>
+
+  <!-- Slide-in drawer: one instance, repopulated per product on open (same pattern as screen-03) -->
+  <div class="scrim" id="scrim"></div>
+  <div class="drawer" id="drawer">
+    <div class="drawer-header">
+      <strong id="drawerTitle">Product</strong>
+      <button class="drawer-close" id="drawerClose" aria-label="Close">✕</button>
+    </div>
+    <div class="drawer-body">
+      <div class="tabs" id="drawerTabs">
+        <button type="button" class="tab active" data-panel="panel-details">Details</button>
+        <button type="button" class="tab" data-panel="panel-evidence">Evidence</button>
+      </div>
+
+      <div class="tab-panel active" id="panel-details">
+        <p class="note" id="expectedNote"></p>
+        <div class="field-row">
+          <div class="field"><label>Batch number <span class="note">(optional)</span></label><input id="f-batch" /></div>
+          <div class="field"><label>Expiry date <span class="note">(optional)</span></label><input type="date" id="f-expiry" /></div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label>Verified OK</label><input type="number" min="0" id="f-ok" /></div>
+          <div class="field"><label>Verified expired</label><input type="number" min="0" id="f-expired" /></div>
+          <div class="field"><label>Verified waste</label><input type="number" min="0" id="f-waste" /></div>
+          <div class="field"><label>Missing <span class="note">(auto)</span></label><input type="number" id="f-missing" disabled /></div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label>Extra</label><input type="number" min="0" id="f-extra" /></div>
+        </div>
+        <div class="field">
+          <label>Comments / notes</label>
+          <textarea id="f-comments"></textarea>
+        </div>
+        <div class="result note" id="result" style="margin-top:0.5rem;"></div>
+      </div>
+
+      <div class="tab-panel" id="panel-evidence">
+        <p class="note">Evidence is optional (§3.2).</p>
+        <div class="evidence-chips" id="evidenceChips" style="display:flex; gap:0.4rem; flex-wrap:wrap; margin-bottom:0.6rem;"></div>
+        <div style="display:flex; gap:0.5rem;">
+          <button type="button" class="btn" id="addPhoto">📷 Add photo</button>
+          <button type="button" class="btn" id="addDoc">📄 Add document</button>
+        </div>
+      </div>
+
+      <div class="actions-row">
+        <button type="button" class="btn primary" id="saveDrawerBtn">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="shared.js"></script>
+  <script>
+    const auditId = qp('auditId', 'SA-3002');
+    let seed, audit, products, originalProducts, openIndex = null;
+
+    loadStore().then((s) => {
+      seed = s;
+      audit = byId(seed.stockAudits, auditId);
+      document.getElementById('heading').textContent = `Audit Review — ${audit.id}`;
+
+      // Keep a lookup of each product's original record (reasonNarrative,
+      // suggestedResolutions, afterSettlement, etc.) so persist() can preserve
+      // fields this screen doesn't itself edit.
+      originalProducts = {};
+      audit.products.forEach((p) => { originalProducts[p.productId] = p; });
+
+      products = audit.products.map((p) => {
+        const batch = p.batches[0] || {};
+        const c = batch.counts || {};
+        const ev = p.evidence || { photos: [], documents: [] };
+        return {
+          productId: p.productId, expectedCount: p.expectedCount, baseUom: p.baseUom,
+          batchNumber: batch.batchNumber || '', expiryDate: batch.expiryDate || '',
+          ok: c.verifiedOk || 0, expired: c.verifiedExpired || 0, waste: c.verifiedWaste || 0,
+          extra: c.extra || 0, comments: p.comments || '',
+          evidence: [
+            ...ev.photos.map((ph) => ({ type: 'photo', label: ph.caption })),
+            ...ev.documents.map((d) => ({ type: 'doc', label: d.name })),
+          ],
+        };
+      });
+
+      renderAll();
+      initTabs(document.getElementById('drawerTabs').parentElement);
+      wireDrawer();
+    });
+
+    function actualOf(p) { return p.ok + p.expired + p.waste + p.extra; }
+    // Variance = Expected − Actual (human decision 2026-08-05, discovery Addendum 013):
+    // positive = shortfall, negative = surplus. Reverses this module's prior reading of
+    // §4.1/§18.3's `Actual − Expected`.
+    function varianceOf(p) { return p.expectedCount - actualOf(p); }
+    // Missing is no longer a manually-classified reason; it's whatever the classified
+    // fields (ok/expired/waste/extra) don't already account for — the residual shortfall.
+    function missingOf(p) { return Math.max(varianceOf(p), 0); }
+
+    // Writes edits back into the store (same shape as screen-03's persist()) so a
+    // reviewer's changes here are the ones that actually get submitted.
+    function persist() {
+      audit.products = products.map((p) => Object.assign({}, originalProducts[p.productId] || {}, {
+        productId: p.productId,
+        expectedCount: p.expectedCount,
+        baseUom: p.baseUom,
+        counted: !!(p.ok || p.expired || p.waste || p.extra || p.batchNumber),
+        actualCount: actualOf(p),
+        variance: varianceOf(p),
+        comments: p.comments,
+        batches: [{
+          batchNumber: p.batchNumber, expiryDate: p.expiryDate,
+          counts: { verifiedOk: p.ok, verifiedExpired: p.expired, verifiedWaste: p.waste, missing: missingOf(p), extra: p.extra },
+        }],
+        evidence: {
+          photos: p.evidence.filter((e) => e.type === 'photo').map((e) => ({ caption: e.label })),
+          documents: p.evidence.filter((e) => e.type === 'doc').map((e) => ({ name: e.label, size: '—' })),
+        },
+      }));
+      saveStore(seed);
+    }
+
+    function renderAll() {
+      renderList();
+      renderBanner();
+      persist();
+    }
+
+    // Reconciliation is guaranteed by construction now that Missing is derived (it's
+    // defined as whatever closes the gap) — the submit gate instead requires every
+    // product to have actually been counted.
+    function renderBanner() {
+      const allCounted = products.every((p) => p.ok || p.expired || p.waste || p.extra || p.batchNumber);
+      document.getElementById('banner').innerHTML = allCounted
+        ? '<div class="hint" style="background:var(--green-bg); color:var(--green);">✓ All products counted — ready to submit.</div>'
+        : '<div class="hint" style="background:var(--red-bg); color:var(--red);">✗ One or more products still need to be counted before submitting.</div>';
+      document.getElementById('submitBtn').disabled = !allCounted;
+    }
+
+    function renderList() {
+      const container = document.getElementById('products');
+      container.innerHTML = products.map((p, i) => {
+        const product = byId(seed.products, p.productId);
+        const touched = p.ok || p.expired || p.waste || p.extra || p.batchNumber;
+        const v = varianceOf(p);
+        const statusHtml = !touched
+          ? '<span class="badge status-in_progress">Not counted</span>'
+          : v === 0
+            ? '<span class="badge status-closed">Balanced ✓</span>'
+            : `<span class="badge status-closed">${v > 0 ? '+' : ''}${v} reconciled</span>`;
+        return `
+        <div class="product-row" data-idx="${i}">
+          <div>
+            <strong>${product.name}</strong>
+            <div class="note">${p.batchNumber ? `Batch ${p.batchNumber} · ` : ''}Expected: ${p.expectedCount} ${p.baseUom} · Actual: ${actualOf(p)}</div>
+          </div>
+          <div style="display:flex; align-items:center; gap:0.75rem;">
+            ${statusHtml}
+            <span class="chevron">›</span>
+          </div>
+        </div>`;
+      }).join('');
+      container.querySelectorAll('.product-row').forEach((row) => {
+        row.addEventListener('click', () => openDrawer(Number(row.dataset.idx)));
+      });
+    }
+
+    function wireDrawer() {
+      const scrim = document.getElementById('scrim');
+      const drawer = document.getElementById('drawer');
+      const close = () => {
+        if (openIndex !== null) saveDrawer();
+        scrim.classList.remove('open');
+        drawer.classList.remove('open');
+        openIndex = null;
+        renderAll();
+      };
+      document.getElementById('drawerClose').addEventListener('click', close);
+      scrim.addEventListener('click', close);
+      document.getElementById('saveDrawerBtn').addEventListener('click', close);
+
+      ['f-batch', 'f-expiry', 'f-ok', 'f-expired', 'f-waste', 'f-extra', 'f-comments']
+        .forEach((id) => document.getElementById(id).addEventListener('input', recomputeDrawer));
+
+      document.getElementById('addPhoto').addEventListener('click', () => addEvidence('📷', 'photo'));
+      document.getElementById('addDoc').addEventListener('click', () => addEvidence('📄', 'doc'));
+
+      document.getElementById('submitBtn').addEventListener('click', () => {
+        persist();
+        const varianced = products.filter((p) => varianceOf(p));
+        const settlement = {
+          id: nextId(seed.settlements, 'SET'),
+          stockAuditId: audit.id,
+          status: 'PENDING_REVIEW',
+          comments: [],
+          actionTicketIds: [],
+        };
+        seed.settlements.push(settlement);
+        audit.status = 'IN_SETTLEMENT';
+        audit.submittedAt = nowIso();
+        audit.settlementId = settlement.id;
+
+        varianced.forEach((p) => {
+          seed.ledgerEntries.push({
+            id: nextId(seed.ledgerEntries, 'LE'),
+            productId: p.productId,
+            warehouseId: audit.warehouseId,
+            operationType: 'WRITE_OFF',
+            eventType: 'STOCK_AUDIT_ADJUSTMENT',
+            shipmentStage: 'AT_WAREHOUSE',
+            date: audit.submittedAt,
+            referenceObject: [{ objectType: 'STOCK_AUDIT', objectId: audit.id }],
+            stockCountContribution: true,
+            // Ledger quantity is a stock movement (+ = added, − = removed) — the opposite
+            // sign from audit variance (+ = shortfall) now that they're different
+            // conventions post-flip. A shortfall removes stock (negative); a surplus
+            // adds it (positive), same physical movement as before the sign flip.
+            quantity: -varianceOf(p),
+          });
+        });
+        saveStore(seed);
+
+        document.getElementById('submitBtn').disabled = true;
+        document.getElementById('confirmation').innerHTML = `
+          <div class="hint" style="background:var(--green-bg); color:var(--green);">
+            Audit <strong>${audit.id}</strong> submitted. Status: <code>IN_PROGRESS → IN_SETTLEMENT</code>.
+            Settlement <strong>${settlement.id}</strong> created (<code>PENDING_REVIEW</code>).
+            ${varianced.length} ledger adjustment entr${varianced.length === 1 ? 'y' : 'ies'} created.
+            <a href="screen-05-settlement-dashboard.html">Go to Settlement Dashboard →</a>
+          </div>`;
+      });
+    }
+
+    function openDrawer(idx) {
+      if (openIndex !== null) saveDrawer();
+      openIndex = idx;
+      const p = products[idx];
+      const product = byId(seed.products, p.productId);
+      document.getElementById('drawerTitle').textContent = product.name;
+      document.getElementById('expectedNote').textContent = `Expected: ${p.expectedCount} ${p.baseUom} (as per audit scope)`;
+      document.getElementById('f-batch').value = p.batchNumber;
+      document.getElementById('f-expiry').value = p.expiryDate;
+      document.getElementById('f-ok').value = p.ok;
+      document.getElementById('f-expired').value = p.expired;
+      document.getElementById('f-waste').value = p.waste;
+      document.getElementById('f-extra').value = p.extra;
+      document.getElementById('f-comments').value = p.comments;
+      renderEvidenceChips(p);
+      recomputeDrawer();
+
+      document.querySelectorAll('#drawerTabs .tab').forEach((t) => t.classList.remove('active'));
+      document.querySelectorAll('.tab-panel').forEach((tp) => tp.classList.remove('active'));
+      document.querySelector('#drawerTabs .tab[data-panel="panel-details"]').classList.add('active');
+      document.getElementById('panel-details').classList.add('active');
+
+      document.getElementById('scrim').classList.add('open');
+      document.getElementById('drawer').classList.add('open');
+    }
+
+    function saveDrawer() {
+      const p = products[openIndex];
+      p.batchNumber = document.getElementById('f-batch').value;
+      p.expiryDate = document.getElementById('f-expiry').value;
+      p.ok = Number(document.getElementById('f-ok').value) || 0;
+      p.expired = Number(document.getElementById('f-expired').value) || 0;
+      p.waste = Number(document.getElementById('f-waste').value) || 0;
+      p.extra = Number(document.getElementById('f-extra').value) || 0;
+      p.comments = document.getElementById('f-comments').value;
+    }
+
+    function recomputeDrawer() {
+      const p = products[openIndex];
+      const ok = Number(document.getElementById('f-ok').value) || 0;
+      const expired = Number(document.getElementById('f-expired').value) || 0;
+      const waste = Number(document.getElementById('f-waste').value) || 0;
+      const extra = Number(document.getElementById('f-extra').value) || 0;
+      const actual = ok + expired + waste + extra;
+      const variance = p.expectedCount - actual;
+      document.getElementById('f-missing').value = Math.max(variance, 0);
+      document.getElementById('result').innerHTML =
+        `Actual: <strong>${actual}</strong> &nbsp; Variance: ${auditVarianceLabel(variance)}`;
+    }
+
+    function renderEvidenceChips(p) {
+      const box = document.getElementById('evidenceChips');
+      box.innerHTML = '';
+      p.evidence.forEach((item, i) => {
+        const chip = document.createElement('span');
+        chip.className = 'badge';
+        chip.style.background = 'var(--bg)';
+        chip.style.border = '1px solid var(--border)';
+        chip.textContent = (item.type === 'photo' ? '📷 ' : '📄 ') + item.label + ' ';
+        const x = document.createElement('a');
+        x.href = '#'; x.textContent = '✕';
+        x.onclick = (e) => { e.preventDefault(); p.evidence.splice(i, 1); renderEvidenceChips(p); };
+        chip.appendChild(x);
+        box.appendChild(chip);
+      });
+    }
+
+    function addEvidence(icon, kind) {
+      const p = products[openIndex];
+      const n = p.evidence.length + 1;
+      const ext = kind === 'photo' ? 'jpg' : 'pdf';
+      p.evidence.push({ type: kind, label: `${kind}-${openIndex + 1}-${n}.${ext}` });
+      renderEvidenceChips(p);
+    }
+  </script>
+</body>
+</html>
